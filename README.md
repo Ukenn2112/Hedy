@@ -7,6 +7,9 @@ Hedy makes and receives calls and SMS on a SIM that lives in a gateway at home
 built-in Phone and Messages apps: system call UI, incoming calls while the app
 is closed, message notifications with reply.
 
+**Try it:** join the beta on [TestFlight](https://testflight.apple.com/join/uY7RxqTc).
+It needs a gateway at home; see [Setup](#setup).
+
 ```mermaid
 flowchart LR
     app["iPhone<br/>Hedy"]

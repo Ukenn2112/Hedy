@@ -4,6 +4,8 @@
 
 Hedy 让你在 iPhone 上使用家中网关里的 SIM 卡拨打和接听电话、收发短信。网关可以是任何带 PBX 的 LTE/5G 路由器。使用体验与内建的“电话”和“信息” App 一致：系统通话界面，App 关闭时也能接听来电，短信通知可直接回复。
 
+**试用：**通过 [TestFlight](https://testflight.apple.com/join/uY7RxqTc) 加入测试。使用前需要在家中部署网关，参阅[部署](#部署)。
+
 ```mermaid
 flowchart LR
     app["iPhone<br/>Hedy"]
