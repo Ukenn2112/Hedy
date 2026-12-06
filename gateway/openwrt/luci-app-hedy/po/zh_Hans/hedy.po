@@ -1,0 +1,499 @@
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language: zh_Hans\n"
+
+msgid "%d of %d online"
+msgstr "%d / %d 在线"
+
+msgid "/usr/sbin/hedy-gateway is missing"
+msgstr "缺少 /usr/sbin/hedy-gateway"
+
+msgid "Account"
+msgstr "账号"
+
+msgid "Additional"
+msgstr "其他地址"
+
+msgid "address:port"
+msgstr "地址:端口"
+
+msgid "Advanced"
+msgstr "高级"
+
+msgid "App listener"
+msgstr "应用端口"
+
+msgid "Audio away from home"
+msgstr "外出时的通话音频"
+
+msgid "Automatic"
+msgstr "自动"
+
+msgid "Away from home without VPN"
+msgstr "在外无需 VPN"
+
+msgid "Call"
+msgstr "通话"
+
+msgid "Use this router’s SIM for calls and SMS in Hedy."
+msgstr "在 Hedy App 中使用本机 SIM 卡通话和收发短信。"
+
+msgid "Cancel"
+msgstr "取消"
+
+msgid "Close"
+msgstr "关闭"
+
+msgid "Connected"
+msgstr "已连接"
+
+msgid "Connecting"
+msgstr "正在连接"
+
+msgid "Copied"
+msgstr "已复制"
+
+msgid "Copy link"
+msgstr "复制链接"
+
+msgid "Could not rename the device: %s"
+msgstr "无法重命名终端：%s"
+
+msgid "Could not revoke the device: %s"
+msgstr "无法撤销终端：%s"
+
+msgid "Custom"
+msgstr "自定义"
+
+msgid "Device ID"
+msgstr "终端编号"
+
+msgid "Connection addresses"
+msgstr "网关入口"
+
+msgid "Does not start at boot"
+msgstr "不随开机启动"
+
+msgid "Domain"
+msgstr "域"
+
+msgid "Done"
+msgstr "完成"
+
+msgid "Enter a name."
+msgstr "请输入名称。"
+
+msgid "Expecting an absolute path"
+msgstr "需要绝对路径"
+
+msgid "Expecting an https:// URL"
+msgstr "需要 https:// 网址"
+
+msgid "Expecting: address:port"
+msgstr "格式：地址:端口"
+
+msgid "Expecting: host or host:port"
+msgstr "格式：主机 或 主机:端口"
+
+msgid "Expecting: host:port"
+msgstr "格式：主机:端口"
+
+msgid "Fill in the settings below"
+msgstr "请填写下方设置"
+
+msgid "For %d days"
+msgstr "已运行 %d 天"
+
+msgid "For %d h %d min"
+msgstr "已运行 %d 小时 %d 分钟"
+
+msgid "For %d min"
+msgstr "已运行 %d 分钟"
+
+msgid "Full (includes keys)"
+msgstr "完整（含密钥）"
+
+msgid "Gateway"
+msgstr "网关"
+
+msgid "Hedy push service"
+msgstr "Hedy 推送服务"
+
+msgid "host or host:port"
+msgstr "主机 或 主机:端口"
+
+msgid "Idle"
+msgstr "空闲"
+
+msgid "In a call"
+msgstr "通话中"
+
+msgid "Scan the pairing QR code with Hedy."
+msgstr "用 Hedy 扫描配对二维码。"
+
+msgid "Invalid account name"
+msgstr "账号无效"
+
+msgid "Invalid domain"
+msgstr "域无效"
+
+msgid "Invalid password"
+msgstr "密码无效"
+
+msgid "Just started"
+msgstr "刚刚启动"
+
+msgid "Line state file"
+msgstr "线路状态文件"
+
+msgid "Loading…"
+msgstr "正在加载…"
+
+msgid "LAN address"
+msgstr "内网地址"
+
+msgid "Log"
+msgstr "日志"
+
+msgid "Logging"
+msgstr "日志级别"
+
+msgid "Media port"
+msgstr "媒体端口"
+
+msgid "Name"
+msgstr "名称"
+
+msgid "Needs the relay"
+msgstr "需要中继"
+
+msgid "New"
+msgstr "新"
+
+msgid "New QR codes carry the relay and direct addresses. Paired devices must re-scan to use the change."
+msgstr "新的二维码包含中继和直连地址。已配对的终端需重新扫码才能使用新地址。"
+
+msgid "no answer from the gateway"
+msgstr "网关没有响应"
+
+msgid "No calls or messages while the app is closed."
+msgstr "应用关闭时将收不到来电和消息。"
+
+msgid "No line state file"
+msgstr "无线路状态文件"
+
+msgid "No log entries."
+msgstr "没有日志。"
+
+msgid "No devices are paired yet."
+msgstr "尚未配对任何终端。"
+
+msgid "Normal"
+msgstr "普通"
+
+msgid "Not installed"
+msgstr "未安装"
+
+msgid "Not monitored"
+msgstr "未监测"
+
+msgid "Not ready"
+msgstr "未就绪"
+
+msgid "No settings changed."
+msgstr "没有变更。"
+
+msgid "Not registered"
+msgstr "未注册"
+
+msgid "Not set"
+msgstr "未设置"
+
+msgid "Not set up"
+msgstr "未配置"
+
+msgid "Not set up yet. Check the settings, then Save & start."
+msgstr "尚未配置。请检查设置，然后点“保存并启动”。"
+
+msgid "Not used"
+msgstr "未使用"
+
+msgid "Incoming call push"
+msgstr "来电推送"
+
+msgid "Off"
+msgstr "关"
+
+msgid "Offline"
+msgstr "离线"
+
+msgid "Token registered"
+msgstr "已登记"
+
+msgid "No token registered"
+msgstr "未登记"
+
+msgid "Online"
+msgstr "在线"
+
+msgid "Open in Hedy"
+msgstr "在 Hedy 中打开"
+
+msgid "Optional"
+msgstr "可选"
+
+msgid "Pair a new device"
+msgstr "配对新终端"
+
+msgid "Pair device"
+msgstr "配对终端"
+
+msgid "Paired"
+msgstr "配对成功"
+
+msgid "Paired on"
+msgstr "配对时间"
+
+msgid "Paired devices"
+msgstr "已配对终端"
+
+msgid "Pairing failed: %s"
+msgstr "配对失败：%s"
+
+msgid "Password"
+msgstr "密码"
+
+msgid "PBX (SIP)"
+msgstr "PBX（SIP）"
+
+msgid "Phone line"
+msgstr "电话线路"
+
+msgid "Device name"
+msgstr "终端名称"
+
+msgid "Devices connect at home only"
+msgstr "终端只能在家连接"
+
+msgid "Push & relay"
+msgstr "推送与中继"
+
+msgid "Push service"
+msgstr "推送服务"
+
+msgid "Push URL"
+msgstr "推送网址"
+
+msgid "Ready"
+msgstr "就绪"
+
+msgid "Refresh"
+msgstr "刷新"
+
+msgid "Registered"
+msgstr "已注册"
+
+msgid "Relay"
+msgstr "中继"
+
+msgid "Relay URL"
+msgstr "中继网址"
+
+msgid "Rename"
+msgstr "重命名"
+
+msgid "Rename device"
+msgstr "重命名终端"
+
+msgid "Required"
+msgstr "必填"
+
+msgid "Restart"
+msgstr "重启"
+
+msgid "Revoke"
+msgstr "撤销"
+
+msgid "Revoke this device?"
+msgstr "撤销此终端？"
+
+msgid "Rings the app for calls and messages while it is closed"
+msgstr "应用关闭时也能收到来电和消息"
+
+msgid "RTP port"
+msgstr "RTP 端口"
+
+msgid "Running"
+msgstr "运行中"
+
+msgid "Save"
+msgstr "保存"
+
+msgid "Save & apply"
+msgstr "保存并应用"
+
+msgid "Save & start"
+msgstr "保存并启动"
+
+msgid "Saved. Not registered with the PBX yet: check the server, account and password."
+msgstr "已保存。尚未在 PBX 注册：请检查服务器、账号和密码。"
+
+msgid "Saved. Registered with the PBX."
+msgstr "已保存。已在 PBX 注册。"
+
+msgid "Saved. The gateway is not running."
+msgstr "已保存。网关未运行。"
+
+msgid "Scan with the iPhone camera or the Scan button in Hedy."
+msgstr "用 iPhone 相机或 Hedy 中的扫描按钮扫描。"
+
+msgid "Server"
+msgstr "服务器"
+
+msgid "Server host"
+msgstr "服务器主机"
+
+msgid "Service"
+msgstr "服务"
+
+msgid "Set. Type a new one to replace it."
+msgstr "已设置。输入新密码可替换。"
+
+msgid "Settings"
+msgstr "设置"
+
+msgid "SIP port"
+msgstr "SIP 端口"
+
+msgid "Start"
+msgstr "启动"
+
+msgid "Starts at boot"
+msgstr "随开机启动"
+
+msgid "Status"
+msgstr "状态"
+
+msgid "Stop"
+msgstr "停止"
+
+msgid "Stopped"
+msgstr "已停止"
+
+msgid "Test notification"
+msgstr "测试通知"
+
+msgid "Test notification sent."
+msgstr "已发送测试通知。"
+
+msgid "Test notification failed: %s"
+msgstr "测试通知发送失败：%s"
+
+msgid "The current configuration has errors:"
+msgstr "当前配置有错误："
+
+msgid "The link could not be copied."
+msgstr "无法复制链接。"
+
+msgid "The list of devices could not be read."
+msgstr "无法读取终端列表。"
+
+msgid "The name is too long."
+msgstr "名称太长。"
+
+msgid "The device can no longer connect to this router. To use it again, pair it again."
+msgstr "该终端将无法再连接此路由器。如需再次使用，请重新配对。"
+
+msgid "The device has not enabled notifications"
+msgstr "该终端未开启通知"
+
+msgid "The service could not be changed: %s"
+msgstr "无法更改服务：%s"
+
+msgid "The service is disabled"
+msgstr "服务已禁用"
+
+msgid "The service is not running"
+msgstr "服务未运行"
+
+msgid "The settings were not saved"
+msgstr "设置未保存"
+
+msgid "The settings were not saved: %s"
+msgstr "设置未保存：%s"
+
+msgid "This code is for one device and is shown only once. Anyone who has it can use your line: do not share it."
+msgstr "此二维码仅供一个终端使用，且只显示一次。任何拿到它的人都能使用你的线路，请勿分享。"
+
+msgid "Too long"
+msgstr "太长"
+
+msgid "UDP, for the app"
+msgstr "UDP，供应用使用"
+
+msgid "Verbose"
+msgstr "详细"
+
+msgid "This code has expired. Close this window and add the device again."
+msgstr "此二维码已过期。请关闭此窗口，再重新添加终端。"
+
+msgid "Waiting for the device to connect…"
+msgstr "正在等待终端连接…"
+
+msgid "Add device"
+msgstr "添加终端"
+
+msgid "Settings saved. Checking PBX registration…"
+msgstr "设置已保存，正在检查 PBX 注册状态…"
+
+msgid "Settings saved. The current status could not be refreshed."
+msgstr "设置已保存，暂时无法刷新状态。"
+
+msgid "Optional, for line monitoring"
+msgstr "可选，用于监控线路"
+
+msgid "Full logs may include keys"
+msgstr "完整日志可能含密钥"
+
+msgid "IP or domain with port, e.g. proxy.example.com:7788"
+msgstr "供 Hedy App 连接，可添加内网 IP、公网 IP 或域名。"
+
+msgid "PBX audio (UDP), e.g. 7790"
+msgstr "PBX 音频（UDP），例如 7790"
+
+msgid "Direct app connections (TCP), e.g. [::]:7788"
+msgstr "App 信令（TCP），例如 [::]:7788"
+
+msgid "UDP, e.g. 7789 or [::]:7789"
+msgstr "App 音频（UDP），例如 [::]:7789"
+
+msgid "Additional direct addresses"
+msgstr "附加直连地址"
+
+msgid "App connections"
+msgstr "App 连接"
+
+msgid "PBX audio"
+msgstr "PBX 音频"
+
+msgid "Monitoring and logs"
+msgstr "监控与日志"
+
+msgid "LAN address: %s"
+msgstr "内网地址 %s"
+
+msgid "Expecting a port or address:port"
+msgstr "请输入端口或地址:端口"
+
+msgid "Gateway name"
+msgstr "网关名称"
+
+msgid "Hedy Gateway"
+msgstr "Hedy 网关"
+
+msgid "PBX address"
+msgstr "PBX 地址"
+
+msgid "Add at least one gateway endpoint before pairing a device."
+msgstr "请至少添加一个网关入口，再添加终端。"

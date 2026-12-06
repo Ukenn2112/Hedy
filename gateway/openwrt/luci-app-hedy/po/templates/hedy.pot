@@ -1,0 +1,497 @@
+msgid ""
+msgstr "Content-Type: text/plain; charset=UTF-8"
+
+msgid "%d of %d online"
+msgstr ""
+
+msgid "/usr/sbin/hedy-gateway is missing"
+msgstr ""
+
+msgid "Account"
+msgstr ""
+
+msgid "Additional"
+msgstr ""
+
+msgid "address:port"
+msgstr ""
+
+msgid "Advanced"
+msgstr ""
+
+msgid "App listener"
+msgstr ""
+
+msgid "Audio away from home"
+msgstr ""
+
+msgid "Automatic"
+msgstr ""
+
+msgid "Away from home without VPN"
+msgstr ""
+
+msgid "Call"
+msgstr ""
+
+msgid "Use this router’s SIM for calls and SMS in Hedy."
+msgstr ""
+
+msgid "Cancel"
+msgstr ""
+
+msgid "Close"
+msgstr ""
+
+msgid "Connected"
+msgstr ""
+
+msgid "Connecting"
+msgstr ""
+
+msgid "Copied"
+msgstr ""
+
+msgid "Copy link"
+msgstr ""
+
+msgid "Could not rename the device: %s"
+msgstr ""
+
+msgid "Could not revoke the device: %s"
+msgstr ""
+
+msgid "Custom"
+msgstr ""
+
+msgid "Device ID"
+msgstr ""
+
+msgid "Connection addresses"
+msgstr ""
+
+msgid "Does not start at boot"
+msgstr ""
+
+msgid "Domain"
+msgstr ""
+
+msgid "Done"
+msgstr ""
+
+msgid "Enter a name."
+msgstr ""
+
+msgid "Expecting an absolute path"
+msgstr ""
+
+msgid "Expecting an https:// URL"
+msgstr ""
+
+msgid "Expecting: address:port"
+msgstr ""
+
+msgid "Expecting: host or host:port"
+msgstr ""
+
+msgid "Expecting: host:port"
+msgstr ""
+
+msgid "Fill in the settings below"
+msgstr ""
+
+msgid "For %d days"
+msgstr ""
+
+msgid "For %d h %d min"
+msgstr ""
+
+msgid "For %d min"
+msgstr ""
+
+msgid "Full (includes keys)"
+msgstr ""
+
+msgid "Gateway"
+msgstr ""
+
+msgid "Hedy push service"
+msgstr ""
+
+msgid "host or host:port"
+msgstr ""
+
+msgid "Idle"
+msgstr ""
+
+msgid "In a call"
+msgstr ""
+
+msgid "Scan the pairing QR code with Hedy."
+msgstr ""
+
+msgid "Invalid account name"
+msgstr ""
+
+msgid "Invalid domain"
+msgstr ""
+
+msgid "Invalid password"
+msgstr ""
+
+msgid "Just started"
+msgstr ""
+
+msgid "Line state file"
+msgstr ""
+
+msgid "Loading…"
+msgstr ""
+
+msgid "LAN address"
+msgstr ""
+
+msgid "Log"
+msgstr ""
+
+msgid "Logging"
+msgstr ""
+
+msgid "Media port"
+msgstr ""
+
+msgid "Name"
+msgstr ""
+
+msgid "Needs the relay"
+msgstr ""
+
+msgid "New"
+msgstr ""
+
+msgid "New QR codes carry the relay and direct addresses. Paired devices must re-scan to use the change."
+msgstr ""
+
+msgid "no answer from the gateway"
+msgstr ""
+
+msgid "No calls or messages while the app is closed."
+msgstr ""
+
+msgid "No line state file"
+msgstr ""
+
+msgid "No log entries."
+msgstr ""
+
+msgid "No devices are paired yet."
+msgstr ""
+
+msgid "Normal"
+msgstr ""
+
+msgid "Not installed"
+msgstr ""
+
+msgid "Not monitored"
+msgstr ""
+
+msgid "Not ready"
+msgstr ""
+
+msgid "No settings changed."
+msgstr ""
+
+msgid "Not registered"
+msgstr ""
+
+msgid "Not set"
+msgstr ""
+
+msgid "Not set up"
+msgstr ""
+
+msgid "Not set up yet. Check the settings, then Save & start."
+msgstr ""
+
+msgid "Not used"
+msgstr ""
+
+msgid "Incoming call push"
+msgstr ""
+
+msgid "Off"
+msgstr ""
+
+msgid "Offline"
+msgstr ""
+
+msgid "Token registered"
+msgstr ""
+
+msgid "No token registered"
+msgstr ""
+
+msgid "Online"
+msgstr ""
+
+msgid "Open in Hedy"
+msgstr ""
+
+msgid "Optional"
+msgstr ""
+
+msgid "Pair a new device"
+msgstr ""
+
+msgid "Pair device"
+msgstr ""
+
+msgid "Paired"
+msgstr ""
+
+msgid "Paired on"
+msgstr ""
+
+msgid "Paired devices"
+msgstr ""
+
+msgid "Pairing failed: %s"
+msgstr ""
+
+msgid "Password"
+msgstr ""
+
+msgid "PBX (SIP)"
+msgstr ""
+
+msgid "Phone line"
+msgstr ""
+
+msgid "Device name"
+msgstr ""
+
+msgid "Devices connect at home only"
+msgstr ""
+
+msgid "Push & relay"
+msgstr ""
+
+msgid "Push service"
+msgstr ""
+
+msgid "Push URL"
+msgstr ""
+
+msgid "Ready"
+msgstr ""
+
+msgid "Refresh"
+msgstr ""
+
+msgid "Registered"
+msgstr ""
+
+msgid "Relay"
+msgstr ""
+
+msgid "Relay URL"
+msgstr ""
+
+msgid "Rename"
+msgstr ""
+
+msgid "Rename device"
+msgstr ""
+
+msgid "Required"
+msgstr ""
+
+msgid "Restart"
+msgstr ""
+
+msgid "Revoke"
+msgstr ""
+
+msgid "Revoke this device?"
+msgstr ""
+
+msgid "Rings the app for calls and messages while it is closed"
+msgstr ""
+
+msgid "RTP port"
+msgstr ""
+
+msgid "Running"
+msgstr ""
+
+msgid "Save"
+msgstr ""
+
+msgid "Save & apply"
+msgstr ""
+
+msgid "Save & start"
+msgstr ""
+
+msgid "Saved. Not registered with the PBX yet: check the server, account and password."
+msgstr ""
+
+msgid "Saved. Registered with the PBX."
+msgstr ""
+
+msgid "Saved. The gateway is not running."
+msgstr ""
+
+msgid "Scan with the iPhone camera or the Scan button in Hedy."
+msgstr ""
+
+msgid "Server"
+msgstr ""
+
+msgid "Server host"
+msgstr ""
+
+msgid "Service"
+msgstr ""
+
+msgid "Set. Type a new one to replace it."
+msgstr ""
+
+msgid "Settings"
+msgstr ""
+
+msgid "SIP port"
+msgstr ""
+
+msgid "Start"
+msgstr ""
+
+msgid "Starts at boot"
+msgstr ""
+
+msgid "Status"
+msgstr ""
+
+msgid "Stop"
+msgstr ""
+
+msgid "Stopped"
+msgstr ""
+
+msgid "Test notification"
+msgstr ""
+
+msgid "Test notification sent."
+msgstr ""
+
+msgid "Test notification failed: %s"
+msgstr ""
+
+msgid "The current configuration has errors:"
+msgstr ""
+
+msgid "The link could not be copied."
+msgstr ""
+
+msgid "The list of devices could not be read."
+msgstr ""
+
+msgid "The name is too long."
+msgstr ""
+
+msgid "The device can no longer connect to this router. To use it again, pair it again."
+msgstr ""
+
+msgid "The device has not enabled notifications"
+msgstr ""
+
+msgid "The service could not be changed: %s"
+msgstr ""
+
+msgid "The service is disabled"
+msgstr ""
+
+msgid "The service is not running"
+msgstr ""
+
+msgid "The settings were not saved"
+msgstr ""
+
+msgid "The settings were not saved: %s"
+msgstr ""
+
+msgid "This code is for one device and is shown only once. Anyone who has it can use your line: do not share it."
+msgstr ""
+
+msgid "Too long"
+msgstr ""
+
+msgid "UDP, for the app"
+msgstr ""
+
+msgid "Verbose"
+msgstr ""
+
+msgid "This code has expired. Close this window and add the device again."
+msgstr ""
+
+msgid "Waiting for the device to connect…"
+msgstr ""
+
+msgid "Add device"
+msgstr ""
+
+msgid "Settings saved. Checking PBX registration…"
+msgstr ""
+
+msgid "Settings saved. The current status could not be refreshed."
+msgstr ""
+
+msgid "Optional, for line monitoring"
+msgstr ""
+
+msgid "Full logs may include keys"
+msgstr ""
+
+msgid "IP or domain with port, e.g. proxy.example.com:7788"
+msgstr ""
+
+msgid "PBX audio (UDP), e.g. 7790"
+msgstr ""
+
+msgid "Direct app connections (TCP), e.g. [::]:7788"
+msgstr ""
+
+msgid "UDP, e.g. 7789 or [::]:7789"
+msgstr ""
+
+msgid "Additional direct addresses"
+msgstr ""
+
+msgid "App connections"
+msgstr ""
+
+msgid "PBX audio"
+msgstr ""
+
+msgid "Monitoring and logs"
+msgstr ""
+
+msgid "LAN address: %s"
+msgstr ""
+
+msgid "Expecting a port or address:port"
+msgstr ""
+
+msgid "Gateway name"
+msgstr ""
+
+msgid "Hedy Gateway"
+msgstr ""
+
+msgid "PBX address"
+msgstr ""
+
+msgid "Add at least one gateway endpoint before pairing a device."
+msgstr ""

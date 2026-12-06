@@ -1,0 +1,4 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <!-- Hedy mark, master (outlined). 256 grid: walls x 76/180, roof 45° to peak (128,44), base y 216, corner r 18, line 18, dot (128,178) r 12. -->
+  <path fill="#111111" fill-rule="evenodd" d="M69.64 89.64L121.64 37.64A9 9 0 0 1 134.36 37.64L186.36 89.64A9 9 0 0 1 189 96V198A27 27 0 0 1 162 225H94A27 27 0 0 1 67 198V96A9 9 0 0 1 69.64 89.64ZM128 56.73L85 99.73V198A9 9 0 0 0 94 207H162A9 9 0 0 0 171 198V99.73ZM116 178A12 12 0 1 0 140 178A12 12 0 1 0 116 178Z"/>
+</svg>

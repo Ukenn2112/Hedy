@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <!-- Hedy mark, editable construction: centre line + 18-unit stroke, round joins. Outline it for production (see hedy-mark.svg). -->
+  <path d="M76 96L128 44L180 96V198A18 18 0 0 1 162 216H94A18 18 0 0 1 76 198Z" fill="none" stroke="#111111" stroke-width="18" stroke-linejoin="round"/>
+  <circle cx="128" cy="178" r="12" fill="#111111"/>
+</svg>

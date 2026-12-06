@@ -1,0 +1,18 @@
+// Who signs Hedy, and under which bundle id. These are the values of the
+// published app (TestFlight and the App Store).
+//
+// To build Hedy under your own Apple developer team, copy
+// Local.example.xcconfig to Local.xcconfig (ignored by git) and set your own
+// values there; see docs/self-hosting.md, "Building the app yourself".
+
+HEDY_BUNDLE_ID = com.meikenn.hedy
+HEDY_TEAM = 4H88DC6RMN
+HEDY_SIGN_STYLE = Manual
+HEDY_IDENTITY_DEBUG = Apple Development
+HEDY_IDENTITY_RELEASE = Apple Distribution
+HEDY_APP_PROFILE_DEBUG = Hedy Development
+HEDY_APP_PROFILE_RELEASE = Hedy App Store
+HEDY_EXTENSION_PROFILE_DEBUG = Hedy NotificationService Development
+HEDY_EXTENSION_PROFILE_RELEASE = Hedy NotificationService App Store
+
+#include? "Local.xcconfig"

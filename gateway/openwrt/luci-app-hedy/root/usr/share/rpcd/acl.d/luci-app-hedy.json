@@ -1,0 +1,15 @@
+{
+  "luci-app-hedy": {
+    "description": "Grant access to the Hedy gateway: status, settings, service, paired phones",
+    "read": {
+      "ubus": {
+        "luci.hedy": [ "status", "config_get", "log" ]
+      }
+    },
+    "write": {
+      "ubus": {
+        "luci.hedy": [ "pair", "rename", "push_test", "revoke", "restart", "config_set", "service" ]
+      }
+    }
+  }
+}

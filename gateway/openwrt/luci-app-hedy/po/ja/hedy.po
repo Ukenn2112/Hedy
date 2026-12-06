@@ -1,0 +1,499 @@
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language: ja\n"
+
+msgid "%d of %d online"
+msgstr "%d / %d 台オンライン"
+
+msgid "/usr/sbin/hedy-gateway is missing"
+msgstr "/usr/sbin/hedy-gateway がありません"
+
+msgid "Account"
+msgstr "アカウント"
+
+msgid "Additional"
+msgstr "追加アドレス"
+
+msgid "address:port"
+msgstr "アドレス:ポート"
+
+msgid "Advanced"
+msgstr "詳細"
+
+msgid "App listener"
+msgstr "アプリ用待ち受け"
+
+msgid "Audio away from home"
+msgstr "外出先での通話音声"
+
+msgid "Automatic"
+msgstr "自動"
+
+msgid "Away from home without VPN"
+msgstr "外出先で VPN なしで使う"
+
+msgid "Call"
+msgstr "通話"
+
+msgid "Use this router’s SIM for calls and SMS in Hedy."
+msgstr "Hedy アプリでこのルーターの SIM を使って通話や SMS の送受信ができます。"
+
+msgid "Cancel"
+msgstr "キャンセル"
+
+msgid "Close"
+msgstr "閉じる"
+
+msgid "Connected"
+msgstr "接続済み"
+
+msgid "Connecting"
+msgstr "接続中"
+
+msgid "Copied"
+msgstr "コピーしました"
+
+msgid "Copy link"
+msgstr "リンクをコピー"
+
+msgid "Could not rename the device: %s"
+msgstr "端末の名前を変更できませんでした: %s"
+
+msgid "Could not revoke the device: %s"
+msgstr "端末を解除できませんでした: %s"
+
+msgid "Custom"
+msgstr "カスタム"
+
+msgid "Device ID"
+msgstr "端末 ID"
+
+msgid "Connection addresses"
+msgstr "直接接続アドレス"
+
+msgid "Does not start at boot"
+msgstr "起動時に開始しない"
+
+msgid "Domain"
+msgstr "ドメイン"
+
+msgid "Done"
+msgstr "完了"
+
+msgid "Enter a name."
+msgstr "名前を入力してください。"
+
+msgid "Expecting an absolute path"
+msgstr "絶対パスを入力してください"
+
+msgid "Expecting an https:// URL"
+msgstr "https:// の URL を入力してください"
+
+msgid "Expecting: address:port"
+msgstr "形式: アドレス:ポート"
+
+msgid "Expecting: host or host:port"
+msgstr "形式: ホスト または ホスト:ポート"
+
+msgid "Expecting: host:port"
+msgstr "形式: ホスト:ポート"
+
+msgid "Fill in the settings below"
+msgstr "下の設定を入力してください"
+
+msgid "For %d days"
+msgstr "%d 日間稼働中"
+
+msgid "For %d h %d min"
+msgstr "%d 時間 %d 分稼働中"
+
+msgid "For %d min"
+msgstr "%d 分稼働中"
+
+msgid "Full (includes keys)"
+msgstr "完全（鍵を含む）"
+
+msgid "Gateway"
+msgstr "ゲートウェイ"
+
+msgid "Hedy push service"
+msgstr "Hedy プッシュサービス"
+
+msgid "host or host:port"
+msgstr "ホスト または ホスト:ポート"
+
+msgid "Idle"
+msgstr "待機中"
+
+msgid "In a call"
+msgstr "通話中"
+
+msgid "Scan the pairing QR code with Hedy."
+msgstr "Hedy でペアリング用の QR コードを読み取ります。"
+
+msgid "Invalid account name"
+msgstr "無効なアカウント名"
+
+msgid "Invalid domain"
+msgstr "無効なドメイン"
+
+msgid "Invalid password"
+msgstr "無効なパスワード"
+
+msgid "Just started"
+msgstr "起動直後"
+
+msgid "Line state file"
+msgstr "回線状態ファイル"
+
+msgid "Loading…"
+msgstr "読み込み中…"
+
+msgid "LAN address"
+msgstr "LAN アドレス"
+
+msgid "Log"
+msgstr "ログ"
+
+msgid "Logging"
+msgstr "ログ"
+
+msgid "Media port"
+msgstr "メディアポート"
+
+msgid "Name"
+msgstr "名前"
+
+msgid "Needs the relay"
+msgstr "リレーが必要です"
+
+msgid "New"
+msgstr "新規"
+
+msgid "New QR codes carry the relay and direct addresses. Paired devices must re-scan to use the change."
+msgstr "新しい QR コードにはリレーと直接接続アドレスが含まれます。ペアリング済みの端末で変更を使うには再スキャンが必要です。"
+
+msgid "no answer from the gateway"
+msgstr "ゲートウェイから応答がありません"
+
+msgid "No calls or messages while the app is closed."
+msgstr "アプリを閉じている間は着信もメッセージも届きません。"
+
+msgid "No line state file"
+msgstr "回線状態ファイルなし"
+
+msgid "No log entries."
+msgstr "ログはありません。"
+
+msgid "No devices are paired yet."
+msgstr "ペアリング済みの端末はまだありません。"
+
+msgid "Normal"
+msgstr "標準"
+
+msgid "Not installed"
+msgstr "未インストール"
+
+msgid "Not monitored"
+msgstr "監視していません"
+
+msgid "Not ready"
+msgstr "未準備"
+
+msgid "No settings changed."
+msgstr "設定に変更はありません。"
+
+msgid "Not registered"
+msgstr "未登録"
+
+msgid "Not set"
+msgstr "未設定"
+
+msgid "Not set up"
+msgstr "未設定"
+
+msgid "Not set up yet. Check the settings, then Save & start."
+msgstr "まだ設定されていません。設定を確認して「保存して開始」を押してください。"
+
+msgid "Not used"
+msgstr "未使用"
+
+msgid "Incoming call push"
+msgstr "着信プッシュ"
+
+msgid "Off"
+msgstr "オフ"
+
+msgid "Offline"
+msgstr "オフライン"
+
+msgid "Token registered"
+msgstr "登録済み"
+
+msgid "No token registered"
+msgstr "未登録"
+
+msgid "Online"
+msgstr "オンライン"
+
+msgid "Open in Hedy"
+msgstr "Hedy で開く"
+
+msgid "Optional"
+msgstr "任意"
+
+msgid "Pair a new device"
+msgstr "新しい端末をペアリング"
+
+msgid "Pair device"
+msgstr "ペアリング"
+
+msgid "Paired"
+msgstr "ペアリング完了"
+
+msgid "Paired on"
+msgstr "ペアリング日時"
+
+msgid "Paired devices"
+msgstr "ペアリング済みの端末"
+
+msgid "Pairing failed: %s"
+msgstr "ペアリングに失敗しました: %s"
+
+msgid "Password"
+msgstr "パスワード"
+
+msgid "PBX (SIP)"
+msgstr "PBX（SIP）"
+
+msgid "Phone line"
+msgstr "電話回線"
+
+msgid "Device name"
+msgstr "端末名"
+
+msgid "Devices connect at home only"
+msgstr "端末は自宅でのみ接続できます"
+
+msgid "Push & relay"
+msgstr "プッシュとリレー"
+
+msgid "Push service"
+msgstr "プッシュサービス"
+
+msgid "Push URL"
+msgstr "プッシュ URL"
+
+msgid "Ready"
+msgstr "準備完了"
+
+msgid "Refresh"
+msgstr "更新"
+
+msgid "Registered"
+msgstr "登録済み"
+
+msgid "Relay"
+msgstr "リレー"
+
+msgid "Relay URL"
+msgstr "リレー URL"
+
+msgid "Rename"
+msgstr "名前を変更"
+
+msgid "Rename device"
+msgstr "端末の名前を変更"
+
+msgid "Required"
+msgstr "必須"
+
+msgid "Restart"
+msgstr "再起動"
+
+msgid "Revoke"
+msgstr "取り消す"
+
+msgid "Revoke this device?"
+msgstr "この端末を解除しますか？"
+
+msgid "Rings the app for calls and messages while it is closed"
+msgstr "アプリを閉じていても着信とメッセージを届けます"
+
+msgid "RTP port"
+msgstr "RTP ポート"
+
+msgid "Running"
+msgstr "実行中"
+
+msgid "Save"
+msgstr "保存"
+
+msgid "Save & apply"
+msgstr "保存して適用"
+
+msgid "Save & start"
+msgstr "保存して開始"
+
+msgid "Saved. Not registered with the PBX yet: check the server, account and password."
+msgstr "保存しました。PBX にまだ登録されていません。サーバー、アカウント、パスワードを確認してください。"
+
+msgid "Saved. Registered with the PBX."
+msgstr "保存しました。PBX に登録済みです。"
+
+msgid "Saved. The gateway is not running."
+msgstr "保存しました。ゲートウェイは動作していません。"
+
+msgid "Scan with the iPhone camera or the Scan button in Hedy."
+msgstr "iPhone のカメラか、Hedy のスキャンボタンで読み取ってください。"
+
+msgid "Server"
+msgstr "サーバー"
+
+msgid "Server host"
+msgstr "サーバーのホスト"
+
+msgid "Service"
+msgstr "サービス"
+
+msgid "Set. Type a new one to replace it."
+msgstr "設定済み。新しいパスワードを入力すると置き換えます。"
+
+msgid "Settings"
+msgstr "設定"
+
+msgid "SIP port"
+msgstr "SIP ポート"
+
+msgid "Start"
+msgstr "開始"
+
+msgid "Starts at boot"
+msgstr "起動時に開始"
+
+msgid "Status"
+msgstr "状態"
+
+msgid "Stop"
+msgstr "停止"
+
+msgid "Stopped"
+msgstr "停止中"
+
+msgid "Test notification"
+msgstr "テスト通知"
+
+msgid "Test notification sent."
+msgstr "テスト通知を送りました。"
+
+msgid "Test notification failed: %s"
+msgstr "テスト通知に失敗しました: %s"
+
+msgid "The current configuration has errors:"
+msgstr "現在の設定にエラーがあります:"
+
+msgid "The link could not be copied."
+msgstr "リンクをコピーできませんでした。"
+
+msgid "The list of devices could not be read."
+msgstr "端末の一覧を読み込めませんでした。"
+
+msgid "The name is too long."
+msgstr "名前が長すぎます。"
+
+msgid "The device can no longer connect to this router. To use it again, pair it again."
+msgstr "この端末はこのルーターに接続できなくなります。再び使うにはもう一度ペアリングしてください。"
+
+msgid "The device has not enabled notifications"
+msgstr "この端末は通知を有効にしていません"
+
+msgid "The service could not be changed: %s"
+msgstr "サービスを変更できませんでした: %s"
+
+msgid "The service is disabled"
+msgstr "サービスは無効です"
+
+msgid "The service is not running"
+msgstr "サービスが動作していません"
+
+msgid "The settings were not saved"
+msgstr "設定は保存されませんでした"
+
+msgid "The settings were not saved: %s"
+msgstr "設定は保存されませんでした: %s"
+
+msgid "This code is for one device and is shown only once. Anyone who has it can use your line: do not share it."
+msgstr "このコードは 1 台の端末専用で、表示は 1 回だけです。手に入れた人は誰でも回線を使えるため、共有しないでください。"
+
+msgid "Too long"
+msgstr "長すぎます"
+
+msgid "UDP, for the app"
+msgstr "UDP、アプリ用"
+
+msgid "Verbose"
+msgstr "詳細ログ"
+
+msgid "This code has expired. Close this window and add the device again."
+msgstr "このコードは有効期限が切れました。このウインドウを閉じて、もう一度端末を追加してください。"
+
+msgid "Waiting for the device to connect…"
+msgstr "端末の接続を待っています…"
+
+msgid "Add device"
+msgstr "端末を追加"
+
+msgid "Settings saved. Checking PBX registration…"
+msgstr "設定を保存しました。PBX への登録を確認しています…"
+
+msgid "Settings saved. The current status could not be refreshed."
+msgstr "設定を保存しました。現在の状態を更新できませんでした。"
+
+msgid "Optional, for line monitoring"
+msgstr "任意、回線監視用"
+
+msgid "Full logs may include keys"
+msgstr "完全ログには鍵が含まれる場合があります"
+
+msgid "IP or domain with port, e.g. proxy.example.com:7788"
+msgstr "IP またはドメインとポート。例 proxy.example.com:7788"
+
+msgid "PBX audio (UDP), e.g. 7790"
+msgstr "PBX 音声用 UDP。例 7790"
+
+msgid "Direct app connections (TCP), e.g. [::]:7788"
+msgstr "アプリ直接接続用 TCP。例 [::]:7788"
+
+msgid "UDP, e.g. 7789 or [::]:7789"
+msgstr "UDP。例 7789 または [::]:7789"
+
+msgid "Additional direct addresses"
+msgstr "追加の直接接続先"
+
+msgid "App connections"
+msgstr "アプリ接続"
+
+msgid "PBX audio"
+msgstr "PBX 音声"
+
+msgid "Monitoring and logs"
+msgstr "監視とログ"
+
+msgid "LAN address: %s"
+msgstr "LAN アドレス %s"
+
+msgid "Expecting a port or address:port"
+msgstr "ポートまたはアドレス:ポートを入力してください"
+
+msgid "Gateway name"
+msgstr "ゲートウェイ名"
+
+msgid "Hedy Gateway"
+msgstr "Hedy ゲートウェイ"
+
+msgid "PBX address"
+msgstr "PBX アドレス"
+
+msgid "Add at least one gateway endpoint before pairing a device."
+msgstr "端末を追加する前に、ゲートウェイの接続先を少なくとも 1 件追加してください。"

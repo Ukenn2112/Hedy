@@ -1,0 +1,13 @@
+// Copy to Local.xcconfig, set your own values, then run `xcodegen generate`.
+// Local.xcconfig overrides Signing.xcconfig and is not committed.
+
+HEDY_BUNDLE_ID = com.example.hedy
+HEDY_TEAM = ABCDE12345
+
+// Let Xcode manage certificates and profiles.
+HEDY_SIGN_STYLE = Automatic
+HEDY_IDENTITY_RELEASE = Apple Development
+HEDY_APP_PROFILE_DEBUG =
+HEDY_APP_PROFILE_RELEASE =
+HEDY_EXTENSION_PROFILE_DEBUG =
+HEDY_EXTENSION_PROFILE_RELEASE =

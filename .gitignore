@@ -1,0 +1,25 @@
+.DS_Store
+# Swift / Xcode (the project is generated from ios/project.yml by XcodeGen)
+.build/
+.swiftpm/
+DerivedData/
+xcuserdata/
+ios/Hedy.xcodeproj/
+# never commit pairing links, keys or tokens
+*.p8
+*.uri
+pairing*.json
+# build output
+build/
+node_modules/
+.wrangler/
+.asc/
+*.ipa
+*.xcarchive
+# local secrets and signing files
+.dev.vars
+*.mobileprovision
+*.lmo
+
+# your own signing values for building the app (ios/Local.example.xcconfig)
+ios/Local.xcconfig

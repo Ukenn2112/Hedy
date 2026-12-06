@@ -1,0 +1,23 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "hedy-relay",
+  "main": "src/index.ts",
+  // Keep the workers.dev address: paired phones and gateways may still use it.
+  "workers_dev": true,
+  "preview_urls": false,
+  "compatibility_date": "2026-11-01",
+  "observability": { "enabled": true },
+  "durable_objects": {
+    "bindings": [{ "name": "HOUSEHOLD", "class_name": "Household" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Household"] }],
+  "vars": {
+    // Push topics the relay will send to (bundle id; ".voip" is appended for VoIP pushes).
+    "APNS_TOPICS": "com.meikenn.hedy"
+  }
+  // Secrets: APNS_KEY (the .p8 contents), APNS_KEY_ID, APNS_TEAM_ID (push; only the
+  //          app's developer can set these), TURN_KEY_ID, TURN_KEY_TOKEN (Cloudflare
+  //          Realtime TURN, optional), RELAY_GATEWAYS (optional: comma-separated
+  //          gateway ids allowed to use the relay and TURN; push stays open to all
+  //          gateways, PUSH_PER_HOUR each, default 300).
+}

@@ -1,0 +1,5 @@
+#!/bin/sh
+# Clear LuCI's caches so open sessions load the new page after an update.
+# Run again after copying the files by hand.
+rm -rf /tmp/luci-indexcache* /tmp/luci-modulecache
+exit 0

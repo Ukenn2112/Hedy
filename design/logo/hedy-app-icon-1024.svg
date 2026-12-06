@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <!-- iOS app icon source: full-bleed white square (the system applies the corner mask), mark at 66% optical size. -->
+  <rect width="1024" height="1024" fill="#FFFFFF"/>
+  <g transform="translate(512 512) scale(2.64) translate(-128 -130)">
+    <path fill="#111111" fill-rule="evenodd" d="M69.64 89.64L121.64 37.64A9 9 0 0 1 134.36 37.64L186.36 89.64A9 9 0 0 1 189 96V198A27 27 0 0 1 162 225H94A27 27 0 0 1 67 198V96A9 9 0 0 1 69.64 89.64ZM128 56.73L85 99.73V198A9 9 0 0 0 94 207H162A9 9 0 0 0 171 198V99.73ZM116 178A12 12 0 1 0 140 178A12 12 0 1 0 116 178Z"/>
+  </g>
+</svg>

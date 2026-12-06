@@ -1,0 +1,110 @@
+name: Hedy
+options:
+  deploymentTarget:
+    iOS: "26.4"
+  createIntermediateGroups: true
+# Signing and the bundle id come from Signing.xcconfig (override: Local.xcconfig).
+configFiles:
+  Debug: Signing.xcconfig
+  Release: Signing.xcconfig
+settings:
+  base:
+    DEVELOPMENT_TEAM: $(HEDY_TEAM)
+    CODE_SIGN_STYLE: $(HEDY_SIGN_STYLE)
+    SWIFT_VERSION: "5.0"
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "13"
+    ENABLE_USER_SCRIPT_SANDBOXING: YES
+    LOCALIZATION_PREFERS_STRING_CATALOGS: YES
+    SWIFT_EMIT_LOC_STRINGS: YES
+packages:
+  HedyKit:
+    path: HedyKit
+targets:
+  Hedy:
+    type: application
+    platform: iOS
+    sources:
+      - path: Hedy
+    dependencies:
+      - package: HedyKit
+        product: HedyKit
+      - target: NotificationService
+    entitlements:
+      path: Hedy/Hedy.entitlements
+      properties:
+        aps-environment: development
+        com.apple.developer.calling-app: true
+        com.apple.developer.usernotifications.communication: true
+        keychain-access-groups:
+          - $(AppIdentifierPrefix)$(HEDY_BUNDLE_ID)
+    info:
+      path: Hedy/Info.plist
+      properties:
+        CFBundleDisplayName: Hedy
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        HedyKeychainGroup: $(AppIdentifierPrefix)$(HEDY_BUNDLE_ID)
+        CFBundleDevelopmentRegion: en
+        CFBundleLocalizations: [en, zh-Hans, ja]
+        UILaunchScreen: {}
+        UIApplicationSupportsIndirectInputEvents: true
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        UIBackgroundModes: [voip, audio, remote-notification]
+        NSMicrophoneUsageDescription: Hedy uses the microphone during calls.
+        NSLocalNetworkUsageDescription: Hedy connects directly to your gateway on the home network.
+        NSContactsUsageDescription: Hedy uses your contacts to show names in Recents and Messages.
+        NSCameraUsageDescription: Hedy uses the camera to scan your gateway's pairing code.
+        ITSAppUsesNonExemptEncryption: false # only Apple's built-in CryptoKit/Security
+        NSUserActivityTypes: [INStartCallIntent, INStartAudioCallIntent, INStartVideoCallIntent, INSendMessageIntent]
+        CFBundleURLTypes:
+          - CFBundleURLName: $(HEDY_BUNDLE_ID).pair
+            CFBundleURLSchemes: [hedy]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(HEDY_BUNDLE_ID)
+        TARGETED_DEVICE_FAMILY: "1" # iPhone only: a phone app
+        CODE_SIGN_IDENTITY: $(HEDY_IDENTITY_DEBUG)
+        PROVISIONING_PROFILE_SPECIFIER: $(HEDY_APP_PROFILE_DEBUG)
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        INFOPLIST_KEY_CFBundleDisplayName: Hedy
+      configs:
+        # App Store / TestFlight: distribution signing and production APNs.
+        Release:
+          CODE_SIGN_IDENTITY: $(HEDY_IDENTITY_RELEASE)
+          PROVISIONING_PROFILE_SPECIFIER: $(HEDY_APP_PROFILE_RELEASE)
+          CODE_SIGN_ENTITLEMENTS: Hedy/Hedy-Release.entitlements
+  NotificationService:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: NotificationService
+    dependencies:
+      - package: HedyKit
+        product: HedyKit
+    entitlements:
+      path: NotificationService/NotificationService.entitlements
+      properties:
+        keychain-access-groups:
+          - $(AppIdentifierPrefix)$(HEDY_BUNDLE_ID)
+    info:
+      path: NotificationService/Info.plist
+      properties:
+        CFBundleDisplayName: Hedy Notifications
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        HedyKeychainGroup: $(AppIdentifierPrefix)$(HEDY_BUNDLE_ID)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.usernotifications.service
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).NotificationService
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(HEDY_BUNDLE_ID).NotificationService
+        TARGETED_DEVICE_FAMILY: "1"
+        CODE_SIGN_IDENTITY: $(HEDY_IDENTITY_DEBUG)
+        PROVISIONING_PROFILE_SPECIFIER: $(HEDY_EXTENSION_PROFILE_DEBUG)
+      configs:
+        Release:
+          CODE_SIGN_IDENTITY: $(HEDY_IDENTITY_RELEASE)
+          PROVISIONING_PROFILE_SPECIFIER: $(HEDY_EXTENSION_PROFILE_RELEASE)
