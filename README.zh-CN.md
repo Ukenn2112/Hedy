@@ -32,6 +32,7 @@ flowchart LR
 
 | 目录 | 内容 |
 |---|---|
+| `docs/privacy.md` | App 以及开发者运行的推送和中继服务的隐私政策 |
 | `docs/protocol.md` | 协议：配对、加密控制通道、媒体、路径选择、TURN、中继、推送 |
 | `gateway/` | `hedy-gateway`（C）：面向 PBX 的 SIP 用户代理、Opus ⇄ PCMU 媒体桥接、控制服务器、推送和 TURN 客户端。可为主机和 OpenWrt 构建 |
 | `ios/` | iPhone App（SwiftUI、LiveCommunicationKit、PushKit）、通知服务扩展，以及 `HedyKit`（共享的协议代码和 Mac 测试工具 `hedy-cli`） |

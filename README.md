@@ -35,6 +35,7 @@ Solid lines: at home or over a VPN. Dotted lines: anywhere else.
 
 | Directory | What |
 |---|---|
+| `docs/privacy.md` | The privacy policy of the app and the developer's push and relay service |
 | `docs/protocol.md` | The protocol: pairing, encrypted control channel, media, path selection, TURN, relay, push |
 | `gateway/` | `hedy-gateway` (C): SIP user agent toward the PBX, Opus ⇄ PCMU media bridge, control server, push and TURN client. Builds for the host and for OpenWrt |
 | `ios/` | The iPhone app (SwiftUI, LiveCommunicationKit, PushKit), its notification service extension, and `HedyKit` (shared protocol code plus the `hedy-cli` Mac test tool) |
