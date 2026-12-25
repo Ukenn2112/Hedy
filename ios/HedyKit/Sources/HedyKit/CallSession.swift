@@ -17,6 +17,10 @@ public final class CallSession: @unchecked Sendable {
     private var firstFrameNanos: UInt64?
     private let encodeQueue = DispatchQueue(label: "hedy.encode", qos: .userInteractive)
     public private(set) var framesSent = 0
+    /// Nobody waits for the silence of this microphone (the owner listens to the
+    /// assistant's call): send little of it, for the gateway may be on a slow line.
+    public var sparesSilence = false
+    private var silentFrames = 0
 
     public init(id: UUID, params: MediaParams) throws {
         self.id = id
@@ -36,6 +40,10 @@ public final class CallSession: @unchecked Sendable {
             guard let pcm else { return }
             counter.add()
             jitter.insert(timestamp: ts, pcm: pcm)
+        }
+        media.onCongestion = { [weak self] slow in
+            guard let self else { return }
+            self.encodeQueue.async { self.encoder.setBitrate(slow ? 12000 : 28000) }
         }
     }
 
@@ -96,10 +104,19 @@ public final class CallSession: @unchecked Sendable {
             if elapsed > self.samplesSent + 10 * n { self.samplesSent = elapsed - 2 * n }
             guard let opus = try? self.encoder.encode(frame), !opus.isEmpty else { return }
             self.samplesSent += n
+            if self.sparesSilence {
+                self.silentFrames = Self.silent(frame) ? self.silentFrames + 1 : 0
+                if self.silentFrames > 25, self.silentFrames % 10 != 0 { return }
+            }
             let timestamp = UInt32(truncatingIfNeeded: self.samplesSent)
             self.framesSent += 1
             self.media.sendAudio(timestamp: timestamp, opus: opus)
         }
+    }
+
+    /// Below about -46 dBFS.
+    static func silent(_ frame: [Int16]) -> Bool {
+        frame.reduce(0) { $0 + Int64($1) * Int64($1) } < Int64(frame.count) * 160 * 160
     }
 
     public func stopAudio() {

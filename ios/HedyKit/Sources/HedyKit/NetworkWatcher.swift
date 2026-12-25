@@ -13,6 +13,12 @@ final class NetworkWatcher: @unchecked Sendable {
     private let onChange: (_ satisfied: Bool, _ description: String) -> Void
     private var last: String?
     private var pending: DispatchWorkItem?
+    private let lock = NSLock()
+    private var _spare: NWInterface.InterfaceType?
+
+    /// The kind of interface in use, if this device has another kind as well (Wi-Fi
+    /// with cellular behind it): what to avoid to reach the other line.
+    var toAvoid: NWInterface.InterfaceType? { lock.withLock { _spare } }
 
     /// `onChange` runs on `queue`; it is not called for the first path.
     init(queue: DispatchQueue, settle: Double = 0.4, onChange: @escaping (_ satisfied: Bool, _ description: String) -> Void) {
@@ -29,6 +35,8 @@ final class NetworkWatcher: @unchecked Sendable {
     }
 
     private func update(_ path: NWPath) {
+        let kinds = path.availableInterfaces.map(\.type)
+        lock.withLock { _spare = kinds.first.flatMap { first in kinds.contains { $0 != first } ? first : nil } }
         let signature = Self.signature(path)
         pending?.cancel()
         guard let last else {

@@ -24,9 +24,14 @@ func tone(_ frame: Int, _ n: Int, rate: Double) -> [Int16] {
 /// The call whose media is running, and relay candidates that arrived before it.
 nonisolated(unsafe) var currentCall: CallSession?
 nonisolated(unsafe) var earlyRelayPeer: String?
+nonisolated(unsafe) var earlyRelayStandby: String?
 
 func relayCandidate(_ addr: String) {
     if let c = currentCall { c.media.setRelayPeer(addr) } else { earlyRelayPeer = addr }
+}
+
+func relayStandby(_ addr: String) {
+    if let c = currentCall { c.media.setRelayStandby(addr) } else { earlyRelayStandby = addr }
 }
 
 /// Runs a call's media: microphone or a 440 Hz tone; reports what comes back.
@@ -38,11 +43,14 @@ func runMedia(id: UUID, params: MediaParams, client: GatewayClient, mic: Bool, s
     do { call = try CallSession(id: id, params: params) } catch { fail("media: \(error)") }
     call.media.onPathChange = { paths in print("paths:", paths.map { "\($0.name) rtt=\($0.rttMilliseconds.map(String.init) ?? "-")ms\($0.active ? " *" : "")" }.joined(separator: ", ")) }
     currentCall = call
+    let listens = flags.contains("--listen") // the owner hears the assistant's call: a quiet microphone
+    call.sparesSilence = listens
     call.startMedia(hosts: hosts) { addr in
         print("relay candidate \(addr)")
         Task { try? await client.send(["t": "relay.candidate", "id": .string(id.uuidString), "addr": .string(addr)]) }
     }
     if let p = earlyRelayPeer { call.media.setRelayPeer(p) }
+    if let p = earlyRelayStandby { call.media.setRelayStandby(p) }
     if mic {
         do { try call.startAudio() } catch { fail("audio: \(error)") }
     }
@@ -55,7 +63,7 @@ func runMedia(id: UUID, params: MediaParams, client: GatewayClient, mic: Bool, s
     let t0 = clock.now
     while Date().timeIntervalSince(start) < seconds {
         if !mic {
-            call.send(tone(n, frame, rate: Double(params.rate)))
+            call.send(listens ? [Int16](repeating: 0, count: frame) : tone(n, frame, rate: Double(params.rate)))
             out.withUnsafeMutableBufferPointer { call.jitter.read(into: $0) }
             if n > 25 { energy += out.reduce(0) { $0 + Double($1 * $1) }; samples += frame }
         }
@@ -81,6 +89,7 @@ func printEvent(_ e: GatewayEvent) {
     }
 }
 
+setvbuf(stdout, nil, _IOLBF, 0)
 let args = Array(CommandLine.arguments.dropFirst())
 let flags = Set(args.filter { $0.hasPrefix("--") })
 let valueFlags: Set<String> = ["--seconds", "--ring", "--after", "--kick"]
@@ -140,12 +149,18 @@ case "dial":
         switch e {
         case .relayCandidate(let i, let addr) where i == id:
             relayCandidate(addr)
+        case .relayStandby(let i, let addr) where i == id:
+            relayStandby(addr)
+        case .connected:
+            currentCall?.media.repeatRelayCandidate()
         case .callMedia(let i, let m) where i == id && mediaTask == nil:
             mediaTask = Task { await runMedia(id: id, params: m, client: c, mic: flags.contains("--mic"), seconds: flagValue("--seconds", 8)) }
         case .callConnected(let i) where i == id:
             Task {
                 await mediaTask?.value
                 try? await c.send(["t": "call.end", "id": .string(id.uuidString)])
+                try? await Task.sleep(for: .seconds(5)) // normally the answer to that ends it
+                exit(0)
             }
         case .callEnded(let i, _, _) where i == id:
             mediaTask?.cancel()
@@ -191,6 +206,8 @@ case "wait":
         switch e {
         case .relayCandidate(let i, let addr) where i == active:
             relayCandidate(addr)
+        case .relayStandby(let i, let addr) where i == active:
+            relayStandby(addr)
         case .incomingCall(let call) where active == nil:
             active = call.id
             try? await c.send(["t": "call.ack", "id": .string(call.id.uuidString)])

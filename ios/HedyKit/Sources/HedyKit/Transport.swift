@@ -15,15 +15,25 @@ public protocol FrameTransport: AnyObject, Sendable {
 }
 
 /// Waits for `operation`, failing with `TransportError.timeout` after `seconds`.
-func withTimeout<T: Sendable>(_ seconds: Double, _ operation: @escaping @Sendable () async throws -> T) async throws -> T {
-    try await withThrowingTaskGroup(of: T.self) { group in
+/// The group ends only when the operation has ended as well, and waiting for a
+/// connection is not something that a cancelled task gives up: `stop` has to make
+/// it end (by closing the connection). It is not called after a success.
+func withTimeout<T: Sendable>(_ seconds: Double, stop: @escaping @Sendable () -> Void, _ operation: @escaping @Sendable () async throws -> T) async throws -> T {
+    let once = Once()
+    return try await withThrowingTaskGroup(of: T.self) { group in
         group.addTask { try await operation() }
         group.addTask {
-            try await Task.sleep(for: .seconds(seconds))
+            do { try await Task.sleep(for: .seconds(seconds)) } catch {
+                once.run(stop)
+                throw error
+            }
+            once.run(stop)
             throw TransportError.timeout
         }
         defer { group.cancelAll() }
-        return try await group.next()!
+        let value = try await group.next()!
+        once.run {}
+        return value
     }
 }
 
@@ -55,7 +65,7 @@ public final class TCPFrameTransport: FrameTransport, @unchecked Sendable {
         guard let port = NWEndpoint.Port(rawValue: target.port) else { throw TransportError.connectFailed("port") }
         let conn = NWConnection(host: NWEndpoint.Host(target.host), port: port, using: params)
         let t = TCPFrameTransport(connection: conn, label: "tcp \(target)")
-        try await withTimeout(timeout) {
+        try await withTimeout(timeout, stop: { conn.cancel() }) {
             try await withCheckedThrowingContinuation { (cont: CheckedContinuation<Void, Error>) in
                 let once = Once()
                 conn.stateUpdateHandler = { state in
@@ -136,20 +146,24 @@ public final class WebSocketFrameTransport: FrameTransport, @unchecked Sendable 
         self.label = label
     }
 
-    public static func connect(relay: URL, gatewayID: Data, timeout: Double = 8) async throws -> WebSocketFrameTransport {
+    static func url(relay: URL, gatewayID: Data) -> URL {
         var c = URLComponents(url: relay, resolvingAgainstBaseURL: false)!
         c.scheme = "wss"
         c.path = (c.path.hasSuffix("/") ? String(c.path.dropLast()) : c.path) + "/v1/app/\(gatewayID.base64URL)"
+        return c.url!
+    }
+
+    public static func connect(relay: URL, gatewayID: Data, timeout: Double = 8) async throws -> WebSocketFrameTransport {
         let config = URLSessionConfiguration.ephemeral
         config.timeoutIntervalForRequest = timeout
         config.networkServiceType = .responsiveData
         let session = URLSession(configuration: config)
-        let task = session.webSocketTask(with: c.url!)
+        let task = session.webSocketTask(with: url(relay: relay, gatewayID: gatewayID))
         task.maximumMessageSize = 70_000
         task.resume()
         let t = WebSocketFrameTransport(task: task, session: session, label: "relay")
         // The relay sends nothing before our first frame; a ping proves the upgrade worked.
-        try await withTimeout(timeout) {
+        try await withTimeout(timeout, stop: { t.close() }) {
             try await withCheckedThrowingContinuation { (cont: CheckedContinuation<Void, Error>) in
                 task.sendPing { e in if let e { cont.resume(throwing: TransportError.connectFailed("\(e)")) } else { cont.resume() } }
             }
@@ -176,6 +190,73 @@ public final class WebSocketFrameTransport: FrameTransport, @unchecked Sendable 
         task.cancel(with: .normalClosure, reason: nil)
         session.invalidateAndCancel()
     }
+}
+
+/// The same over Network.framework, which can keep off a kind of interface: for a
+/// Wi-Fi that is joined but leads nowhere, while there is a cellular line.
+final class OtherLineTransport: FrameTransport, @unchecked Sendable {
+    let label = "relay"
+    private let connection: NWConnection
+
+    private init(_ c: NWConnection) { connection = c }
+
+    static func connect(relay: URL, gatewayID: Data, avoiding: NWInterface.InterfaceType, timeout: Double) async throws -> OtherLineTransport {
+        let params = NWParameters.tls
+        params.prohibitedInterfaceTypes = [avoiding]
+        params.serviceClass = .responsiveData
+        let ws = NWProtocolWebSocket.Options()
+        ws.autoReplyPing = true
+        ws.maximumMessageSize = 70_000
+        params.defaultProtocolStack.applicationProtocols.insert(ws, at: 0)
+        let conn = NWConnection(to: .url(WebSocketFrameTransport.url(relay: relay, gatewayID: gatewayID)), using: params)
+        let t = OtherLineTransport(conn)
+        try await withTimeout(timeout, stop: { conn.cancel() }) {
+            try await withCheckedThrowingContinuation { (cont: CheckedContinuation<Void, Error>) in
+                let once = Once()
+                conn.stateUpdateHandler = { state in
+                    switch state {
+                    case .ready: once.run { cont.resume() }
+                    case .failed(let e), .waiting(let e): once.run { cont.resume(throwing: TransportError.connectFailed("\(e)")) }
+                    case .cancelled: once.run { cont.resume(throwing: TransportError.closed) }
+                    default: break
+                    }
+                }
+                conn.start(queue: DispatchQueue(label: "hedy.otherline"))
+            }
+        }
+        conn.stateUpdateHandler = nil
+        return t
+    }
+
+    func send(_ frame: Data) async throws {
+        let context = NWConnection.ContentContext(identifier: "frame", metadata: [NWProtocolWebSocket.Metadata(opcode: .binary)])
+        try await withCheckedThrowingContinuation { (cont: CheckedContinuation<Void, Error>) in
+            connection.send(content: frame, contentContext: context, isComplete: true, completion: .contentProcessed { e in
+                if let e { cont.resume(throwing: TransportError.connectFailed("\(e)")) } else { cont.resume() }
+            })
+        }
+    }
+
+    func receive() async throws -> Data {
+        while true {
+            let (data, opcode): (Data?, NWProtocolWebSocket.Opcode?) = try await withCheckedThrowingContinuation { cont in
+                connection.receiveMessage { data, context, _, error in
+                    if error != nil { return cont.resume(throwing: TransportError.closed) }
+                    let m = context?.protocolMetadata(definition: NWProtocolWebSocket.definition) as? NWProtocolWebSocket.Metadata
+                    cont.resume(returning: (data, m?.opcode))
+                }
+            }
+            switch opcode {
+            case .binary:
+                guard let data, !data.isEmpty else { throw TransportError.closed }
+                return data
+            case .close, nil: throw TransportError.closed
+            default: continue
+            }
+        }
+    }
+
+    func close() { connection.cancel() }
 }
 
 final class Once: @unchecked Sendable {

@@ -103,6 +103,13 @@ public final class OpusEncoder {
         output.deallocate()
     }
 
+    /// Between two packets, not during `encode`.
+    func setBitrate(_ rate: UInt32) {
+        guard let converter else { return }
+        var rate = rate
+        AudioConverterSetProperty(converter, kAudioConverterEncodeBitRate, UInt32(MemoryLayout<UInt32>.size), &rate)
+    }
+
     /// Encodes exactly `frameSamples` samples.
     public func encode(_ pcm: [Int16]) throws -> Data {
         guard pcm.count == frameSamples, let converter else { throw OpusError.badFrame }

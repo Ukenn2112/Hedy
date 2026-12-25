@@ -13,10 +13,10 @@ public actor ControlChannel {
     }
 
     /// Runs the handshake over an already connected transport.
-    public static func open(over transport: FrameTransport, pairing: Pairing, timeout: Double = 10) async throws -> ControlChannel {
+    public static func open(over transport: FrameTransport, pairing: Pairing, timeout: Double = 4) async throws -> ControlChannel {
         let hs = ControlHandshake(deviceID: pairing.deviceID, psk: pairing.psk)
         do {
-            let keys = try await withTimeout(timeout) {
+            let keys = try await withTimeout(timeout, stop: { transport.close() }) {
                 try await transport.send(hs.clientHello)
                 return try hs.finish(serverHello: try await transport.receive())
             }

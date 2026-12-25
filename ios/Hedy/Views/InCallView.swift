@@ -43,7 +43,7 @@ struct InCallView: View {
         .sensoryFeedback(trigger: calls.active?.connectedAt != nil) { was, now in
             !was && now ? .success : nil
         }
-        .onChange(of: calls.active == nil) { _, ended in
+        .onChange(of: calls.active == nil || calls.active?.listensTo != nil) { _, ended in
             if ended { dismiss() }
         }
     }

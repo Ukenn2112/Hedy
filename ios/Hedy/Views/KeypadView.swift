@@ -132,7 +132,7 @@ struct KeypadView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
             .callCircleStyle(.green, size: key)
-            .disabled(model.calls.active != nil)
+            .disabled(model.calls.active.map { $0.listensTo == nil } ?? false)
             .sensoryFeedback(.impact(weight: .medium), trigger: callTaps)
             .accessibilityLabel("Call")
 

@@ -2,7 +2,7 @@ import HedyKit
 import Intents
 import UserNotifications
 
-/// Decrypts SMS and missed-call pushes (protocol §7); Apple and the relay only see ciphertext.
+/// Decrypts SMS, missed-call and assistant pushes (protocol §7 and §9.1); Apple and the relay only see ciphertext.
 final class NotificationService: UNNotificationServiceExtension {
     private var handler: ((UNNotificationContent) -> Void)?
     private var content: UNMutableNotificationContent?
@@ -15,6 +15,7 @@ final class NotificationService: UNNotificationServiceExtension {
         defer { handler(result) }
         guard let pairing = SharedPairing.load(), let h = request.content.userInfo["h"] as? String, let box = Data(base64URL: h),
               let plain = try? PushBox.open(box, psk: pairing.psk, deviceID: pairing.deviceID), let j = JSON.decode(plain) else { return }
+        if let push = AssistantPush(j) { return Self.show(push, in: c) }
         let from = j["from"]?.string ?? ""
         // Shown as the Phone app writes it (`070 1234 5678` at home); kept as sent for matching.
         let home = PhoneNumber.home(line: nil)
@@ -35,6 +36,15 @@ final class NotificationService: UNNotificationServiceExtension {
         default:
             break
         }
+    }
+
+    /// The assistant's question, or what came of a call: its summary, or in
+    /// words why it ended without one.
+    private static func show(_ push: AssistantPush, in c: UNMutableNotificationContent) {
+        if !push.title.isEmpty { c.title = push.title }
+        c.body = push.isQuestion || !AssistantEnding.isCode(push.body) ? push.body : AssistantEnding(reason: push.body).text
+        c.categoryIdentifier = push.isQuestion ? "AI_QUESTION" : "AI_RESULT"
+        c.threadIdentifier = push.job
     }
 
     /// Shows a message as a communication notification: the sender's name and

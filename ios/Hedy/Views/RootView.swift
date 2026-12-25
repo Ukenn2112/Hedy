@@ -24,6 +24,8 @@ struct RootView: View {
             switch p.id {
             case "onboarding": OnboardingView()
             case "keypad": KeypadView()
+            case "assistant-me": NavigationStack { AssistantProfileView() }
+            case "assistant-voices": NavigationStack { AssistantVoicesView() }
             default: SetupView()
             }
         }
@@ -34,7 +36,7 @@ struct RootView: View {
 }
 
 struct MainTabs: View {
-    enum Section: Hashable { case keypad, recents, messages, settings }
+    enum Section: Hashable { case keypad, recents, messages, assistant, settings }
     @Environment(AppModel.self) private var model
     @State private var section: Section = .keypad
     @State private var showCall = false
@@ -46,33 +48,54 @@ struct MainTabs: View {
                 .badge(model.recents.prefix(50).filter { $0.outcome == .missed && $0.date > lastSeenRecents }.count)
             Tab("Messages", systemImage: "message.fill", value: .messages) { MessagesView() }
                 .badge(model.messages.filter { !$0.read }.count)
+            if model.assistant.isShown {
+                Tab("Assistant", systemImage: "person.wave.2.fill", value: .assistant) { AssistantView() }
+                    .badge(model.assistant.state.live?.question == nil ? 0 : 1)
+            }
             Tab("Settings", systemImage: "gearshape.fill", value: .settings) { SettingsView() }
         }
-        .tabViewBottomAccessory(isEnabled: model.calls.active != nil) {
-            if let call = model.calls.active {
+        .tabViewBottomAccessory(isEnabled: model.calls.active.map { $0.listensTo == nil } ?? false || assistantCall != nil) {
+            if let call = model.calls.active, call.listensTo == nil {
                 ActiveCallBar(call: call) { showCall = true }
+            } else if let job = assistantCall {
+                AssistantCallBar(job: job) { model.openJob = job.id }
             }
+        }
+        .assistantSignals()
+        .alert("You're Talking on the Assistant's Call", isPresented: Bindable(model.calls).refusesCall) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text("Another call would hang up on them. Give the call back to the assistant or end it first.")
         }
         .fullScreenCover(isPresented: $showCall) { InCallView() }
         .onChange(of: model.calls.active?.id) { old, new in
             // Open the call screen for a call placed from Hedy, or one answered in it.
-            if let new, new != old, model.calls.active?.outgoing == true { showCall = true }
+            if let new, new != old, let call = model.calls.active, call.outgoing, call.listensTo == nil { showCall = true }
         }
         .onChange(of: model.calls.active?.connectedAt != nil) { _, connected in
-            if connected { showCall = true }
+            guard connected, model.calls.active?.listensTo == nil else { return }
+            // Put through by the assistant: its screen has the conversation, and the controls.
+            if let job = model.assistant.state.live, job.handover != nil { model.openJob = job.id } else { showCall = true }
         }
         .onChange(of: model.openThread) { _, peer in
             if peer != nil { section = .messages }
         }
-        .onChange(of: model.openTab) { _, tab in
+        .onChange(of: model.openJob, initial: true) { _, job in
+            if job != nil { section = .assistant }
+        }
+        .onChange(of: model.openTab, initial: true) { _, tab in
             switch tab {
             case "keypad": section = .keypad
             case "recents": section = .recents
             case "messages": section = .messages
+            case "assistant": section = .assistant
             case "settings": section = .settings
             default: break
             }
             model.openTab = nil
+        }
+        .onChange(of: model.assistant.isShown) { _, shown in
+            if !shown, section == .assistant { section = .keypad }
         }
         .onChange(of: model.dialRequest) { _, n in
             if n != nil { section = .keypad }
@@ -81,6 +104,9 @@ struct MainTabs: View {
             if s == .recents { lastSeenRecentsRaw = Date().timeIntervalSince1970 }
         }
     }
+
+    /// The assistant's call, for the bar above the tabs; its own tab shows it anyway.
+    private var assistantCall: AssistantJob? { section == .assistant ? nil : model.assistant.state.live }
 
     @AppStorage("lastSeenRecents") private var lastSeenRecentsRaw: Double = 0
     private var lastSeenRecents: Date { Date(timeIntervalSince1970: lastSeenRecentsRaw) }

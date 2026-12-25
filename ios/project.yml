@@ -13,7 +13,7 @@ settings:
     CODE_SIGN_STYLE: $(HEDY_SIGN_STYLE)
     SWIFT_VERSION: "5.0"
     MARKETING_VERSION: "0.1.0"
-    CURRENT_PROJECT_VERSION: "13"
+    CURRENT_PROJECT_VERSION: "22"
     ENABLE_USER_SCRIPT_SANDBOXING: YES
     LOCALIZATION_PREFERS_STRING_CATALOGS: YES
     SWIFT_EMIT_LOC_STRINGS: YES
@@ -80,6 +80,7 @@ targets:
     platform: iOS
     sources:
       - path: NotificationService
+      - path: Hedy/Assistant/AssistantEndingText.swift
     dependencies:
       - package: HedyKit
         product: HedyKit

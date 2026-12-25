@@ -24,11 +24,12 @@ public struct TurnServer: Sendable, Equatable, CustomStringConvertible {
 }
 
 /// A UDP TURN allocation (RFC 8656 subset) carrying one call's media to the
-/// gateway's relayed address through a bound channel. All methods run on the
+/// gateway's relayed addresses through bound channels. A gateway with two lines
+/// has an address on each: every packet goes to both, and whichever copy comes
+/// first counts, so a line that fails is not heard. All methods run on the
 /// owning media queue.
 final class TurnClient: @unchecked Sendable {
     private static let magic: UInt32 = 0x2112_A442
-    private static let channel: UInt16 = 0x4000
     private enum Method: UInt16 { case allocate = 0x0003, refresh = 0x0004, channelBind = 0x0009 }
 
     let connection: NWConnection
@@ -36,14 +37,28 @@ final class TurnClient: @unchecked Sendable {
     private var realm: String?
     private var nonce: String?
     private var key = Data()
-    private var pending: (method: Method, tid: Data, tries: Int, next: Date)?
+    private var pending: (method: Method, tid: Data, tries: Int, next: Date, channel: UInt16)?
     private var authRetries = 0
     private var nextRefresh = Date.distantFuture
-    private var bindWanted = false
     private var refreshWanted = false
     private(set) var relayed: String?
-    private(set) var bound = false
-    private var peer: (ip: [UInt8], port: UInt16)?
+    var bound: Bool { peers.contains { $0.bound } }
+
+    /// An address of the gateway. The server ties a channel to its peer for as
+    /// long as the allocation lives, so a new address gets a new channel.
+    private struct Peer {
+        let address: String
+        let ip: [UInt8]
+        let port: UInt16
+        let channel: UInt16
+        var bound = false
+        var bindWanted = true
+        /// The server refused it: not asked for again.
+        var refused = false
+    }
+    private var peers: [Peer] = []
+    /// Of all addresses so far: one that is named again must get its own back.
+    private var channels: [String: UInt16] = [:]
     private var releasing = false
 
     var onRelayed: ((String) -> Void)?
@@ -51,10 +66,12 @@ final class TurnClient: @unchecked Sendable {
     var onData: ((Data) -> Void)?
     var onFailure: ((String) -> Void)?
 
-    init(server: TurnServer) {
+    /// `avoiding` keeps it off that kind of interface.
+    init(server: TurnServer, avoiding: NWInterface.InterfaceType? = nil) {
         self.server = server
         let params = NWParameters.udp
         params.serviceClass = .interactiveVoice
+        if let avoiding { params.prohibitedInterfaceTypes = [avoiding] }
         connection = NWConnection(host: NWEndpoint.Host(server.host), port: NWEndpoint.Port(rawValue: server.port)!, using: params)
     }
 
@@ -79,24 +96,31 @@ final class TurnClient: @unchecked Sendable {
         connection.cancel()
     }
 
-    /// The gateway's relayed address, `ip:port` (IPv4).
-    func setPeer(_ addr: String) {
-        guard let colon = addr.lastIndex(of: ":"), let port = UInt16(addr[addr.index(after: colon)...]) else { return }
-        let parts = addr[..<colon].split(separator: ".").compactMap { UInt8($0) }
-        guard parts.count == 4 else { return }
-        if let p = peer, p.ip == parts, p.port == port { return }
-        peer = (parts, port)
-        bound = false
+    /// The gateway's relayed addresses, `ip:port` (IPv4); ones not named any more are dropped.
+    func setPeers(_ addresses: [String]) {
+        peers.removeAll { !addresses.contains($0.address) }
+        for a in addresses where !peers.contains(where: { $0.address == a }) {
+            guard let colon = a.lastIndex(of: ":"), let port = UInt16(a[a.index(after: colon)...]) else { continue }
+            let parts = a[..<colon].split(separator: ".").compactMap { UInt8($0) }
+            guard parts.count == 4, channels.count < 0x1000 else { continue }
+            let channel = channels[a] ?? 0x4000 + UInt16(channels.count)
+            channels[a] = channel
+            peers.append(Peer(address: a, ip: parts, port: port, channel: channel))
+        }
         next()
     }
 
+    /// The addresses that packets go to now.
+    var boundPeers: [String] { peers.filter(\.bound).map(\.address) }
+
     func send(_ data: Data) {
-        guard bound else { return }
-        var pkt = Data(capacity: data.count + 4)
-        pkt.appendBE16(Self.channel)
-        pkt.appendBE16(UInt16(data.count))
-        pkt.append(data)
-        connection.send(content: pkt, completion: .idempotent)
+        for p in peers where p.bound {
+            var pkt = Data(capacity: data.count + 4)
+            pkt.appendBE16(p.channel)
+            pkt.appendBE16(UInt16(data.count))
+            pkt.append(data)
+            connection.send(content: pkt, completion: .idempotent)
+        }
     }
 
     /// Retransmissions and refreshes; called from the media timer.
@@ -106,13 +130,13 @@ final class TurnClient: @unchecked Sendable {
                 pending = nil
                 if relayed == nil { onFailure?("no answer from the TURN server") }
             } else {
-                transmit(p.method, tid: p.tid, tries: p.tries + 1)
+                transmit(p.method, tid: p.tid, tries: p.tries + 1, channel: p.channel)
             }
         }
         if relayed != nil, now >= nextRefresh {
             nextRefresh = now.addingTimeInterval(240)
             refreshWanted = true
-            bindWanted = bound
+            for i in peers.indices where peers[i].bound { peers[i].bindWanted = true }
             next()
         }
     }
@@ -124,19 +148,19 @@ final class TurnClient: @unchecked Sendable {
         if refreshWanted {
             refreshWanted = false
             request(.refresh)
-        } else if peer != nil, bindWanted || !bound {
-            bindWanted = false
-            request(.channelBind)
+        } else if let i = peers.firstIndex(where: { $0.bindWanted && !$0.refused }) {
+            peers[i].bindWanted = false
+            request(.channelBind, channel: peers[i].channel)
         }
     }
 
-    private func request(_ m: Method) {
+    private func request(_ m: Method, channel: UInt16 = 0) {
         var tid = Data(count: 12)
         _ = tid.withUnsafeMutableBytes { SecRandomCopyBytes(kSecRandomDefault, 12, $0.baseAddress!) }
-        transmit(m, tid: tid, tries: 1)
+        transmit(m, tid: tid, tries: 1, channel: channel)
     }
 
-    private func transmit(_ m: Method, tid: Data, tries: Int) {
+    private func transmit(_ m: Method, tid: Data, tries: Int, channel: UInt16) {
         var attrs = Data()
         switch m {
         case .allocate:
@@ -145,9 +169,13 @@ final class TurnClient: @unchecked Sendable {
         case .refresh:
             attrs.stunAttr(0x000D, releasing ? Data([0, 0, 0, 0]) : Data([0, 0, 0x02, 0x58]))
         case .channelBind:
-            guard let peer else { return }
+            guard let peer = peers.first(where: { $0.channel == channel }) else { // dropped meanwhile
+                pending = nil
+                next()
+                return
+            }
             var ch = Data()
-            ch.appendBE16(Self.channel)
+            ch.appendBE16(channel)
             ch.append(contentsOf: [0, 0])
             attrs.stunAttr(0x000C, ch)
             attrs.stunAttr(0x0012, Self.xorAddress(peer.ip, peer.port))
@@ -165,7 +193,7 @@ final class TurnClient: @unchecked Sendable {
         pkt.append(attrs)
         connection.send(content: pkt, completion: .idempotent)
         let backoff = 0.5 * pow(2, Double(min(tries - 1, 4)))
-        pending = (m, tid, tries, Date().addingTimeInterval(backoff))
+        pending = (m, tid, tries, Date().addingTimeInterval(backoff), channel)
     }
 
     private static func header(_ type: UInt16, length: Int, tid: Data) -> Data {
@@ -206,8 +234,8 @@ final class TurnClient: @unchecked Sendable {
 
     private func handle(_ b: [UInt8]) {
         if b[0] >= 0x40 && b[0] <= 0x7F {
-            let ch = UInt16(b[0]) << 8 | UInt16(b[1]), len = Int(UInt16(b[2]) << 8 | UInt16(b[3]))
-            if ch == Self.channel, 4 + len <= b.count { onData?(Data(b[4..<(4 + len)])) }
+            let len = Int(UInt16(b[2]) << 8 | UInt16(b[3]))
+            if 4 + len <= b.count { onData?(Data(b[4..<(4 + len)])) }
             return
         }
         guard b[0] < 2, b.count >= 20, let p = pending, Data(b[8..<20]) == p.tid else { return }
@@ -231,10 +259,17 @@ final class TurnClient: @unchecked Sendable {
                 if let r = attrs[0x0014] { realm = String(decoding: r, as: UTF8.self) }
                 nonce = String(decoding: n, as: UTF8.self)
                 key = Data(Insecure.MD5.hash(data: Data("\(server.username):\(realm ?? ""):\(server.credential)".utf8)))
-                request(p.method)
+                request(p.method, channel: p.channel)
                 return
             }
+            authRetries = 0
+            HedyLog.log("TURN request \(p.method) refused (\(code))")
             if p.method == .allocate { onFailure?("TURN allocation refused (\(code))") }
+            if p.method == .channelBind, let i = peers.firstIndex(where: { $0.channel == p.channel }) {
+                peers[i].refused = true
+                peers[i].bound = false
+            }
+            next()
             return
         }
         guard cls == 0x0100 else { return }
@@ -246,7 +281,10 @@ final class TurnClient: @unchecked Sendable {
             nextRefresh = Date().addingTimeInterval(240)
             onRelayed?(r)
         case .channelBind:
-            if !bound { bound = true; onBound?() }
+            guard let i = peers.firstIndex(where: { $0.channel == p.channel }) else { break }
+            let first = !bound
+            peers[i].bound = true
+            if first { onBound?() }
         case .refresh:
             break
         }

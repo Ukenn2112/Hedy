@@ -7,6 +7,22 @@
     "#": {
       "shouldTranslate": false
     },
+    "%@ left": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "残り%@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "还剩 %@"
+          }
+        }
+      }
+    },
     "%@ of %@": {
       "localizations": {
         "ja": {
@@ -124,6 +140,54 @@
         }
       }
     },
+    "A required question has no answer. The call may fail without it.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "必須の質問に回答がありません。このままでは用件が済まない可能性があります。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "有一个必答问题还没有回答。不回答的话，这通电话可能办不成。"
+          }
+        }
+      }
+    },
+    "About Me": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自分について"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "关于我"
+          }
+        }
+      }
+    },
+    "Add Item": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "項目を追加"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "添加条目"
+          }
+        }
+      }
+    },
     "Add Number": {
       "localizations": {
         "ja": {
@@ -172,6 +236,22 @@
         }
       }
     },
+    "Agreed": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "決まったこと"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已约定"
+          }
+        }
+      }
+    },
     "All": {
       "localizations": {
         "ja": {
@@ -204,6 +284,118 @@
         }
       }
     },
+    "Announcement": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自動音声"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "语音播报"
+          }
+        }
+      }
+    },
+    "Another Call Needed": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "もう一度電話が必要"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "需要再打一次"
+          }
+        }
+      }
+    },
+    "Another answer": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ほかの回答"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "其他回答"
+          }
+        }
+      }
+    },
+    "Another answer…": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ほかの回答を入力…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "输入其他回答…"
+          }
+        }
+      }
+    },
+    "Another call would hang up on them. Give the call back to the assistant or end it first.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ほかの電話をかけると、相手との通話が切れます。先にアシスタントに戻すか、通話を終了してください。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "再打别的电话会把对方挂断。请先交还给助理，或结束这通电话。"
+          }
+        }
+      }
+    },
+    "Another device is listening. Speak from there.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ほかのデバイスで聞いています。そのデバイスから話してください。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "另一台设备正在监听，请在那台设备上说话。"
+          }
+        }
+      }
+    },
+    "Answer": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "回答"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "回答"
+          }
+        }
+      }
+    },
     "Answered": {
       "localizations": {
         "ja": {
@@ -216,6 +408,102 @@
           "stringUnit": {
             "state": "translated",
             "value": "已接通"
+          }
+        }
+      }
+    },
+    "Answers": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "確認できたこと"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "问到的结果"
+          }
+        }
+      }
+    },
+    "Anything to Add?": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "補足はありますか？"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "要补充什么吗？"
+          }
+        }
+      }
+    },
+    "Anything to Change?": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "変更したい点はありますか？"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "要改什么吗？"
+          }
+        }
+      }
+    },
+    "Ask Me Each Time": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "毎回確認する"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "每次先问我"
+          }
+        }
+      }
+    },
+    "Asks You Each Time": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "毎回確認"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "每次先问你"
+          }
+        }
+      }
+    },
+    "Assistant": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "アシスタント"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "助理"
           }
         }
       }
@@ -268,6 +556,54 @@
         }
       }
     },
+    "Background": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "背景情報"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "背景资料"
+          }
+        }
+      }
+    },
+    "Before a callee is told, the assistant asks you: before the call, or while it is going on.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "相手に伝える前に、アシスタントが確認します。発信前、または通話中にたずねます。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在告诉对方之前，助理会先问你：可能在拨打前，也可能在通话中。"
+          }
+        }
+      }
+    },
+    "Before: %@": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "変更前: %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "原来：%@"
+          }
+        }
+      }
+    },
     "Busy": {
       "localizations": {
         "ja": {
@@ -316,6 +652,55 @@
         }
       }
     },
+    "Call %@?": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "「%@」に発信しますか？"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "要呼叫“%@”吗？"
+          }
+        }
+      }
+    },
+    "Call %lld": {
+      "comment": "The number of this attempt to get through",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld回目"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "第 %lld 次"
+          }
+        }
+      }
+    },
+    "Call Again": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "もう一度発信"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "再次呼叫"
+          }
+        }
+      }
+    },
     "Call Back": {
       "localizations": {
         "ja": {
@@ -328,6 +713,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "回拨"
+          }
+        }
+      }
+    },
+    "Call Ended": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "通話終了"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "通话已结束"
           }
         }
       }
@@ -380,6 +781,70 @@
         }
       }
     },
+    "Call for Real": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "本番の発信"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正式拨打"
+          }
+        }
+      }
+    },
+    "Callback Number": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "折り返し先の番号"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "回电号码"
+          }
+        }
+      }
+    },
+    "Callee": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "相手"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "对方"
+          }
+        }
+      }
+    },
+    "Calling Again Soon…": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "まもなくかけ直します…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "马上重拨…"
+          }
+        }
+      }
+    },
     "Calling…": {
       "localizations": {
         "ja": {
@@ -392,6 +857,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "正在呼叫…"
+          }
+        }
+      }
+    },
+    "Calls again in %@": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@後にかけ直し"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 后重拨"
           }
         }
       }
@@ -524,6 +1005,38 @@
         }
       }
     },
+    "Closed at the moment": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "現在は受付時間外"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "现在不受理"
+          }
+        }
+      }
+    },
+    "Connected": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "接続済み"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已接通"
+          }
+        }
+      }
+    },
     "Connecting to “%@”…": {
       "localizations": {
         "ja": {
@@ -584,6 +1097,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "通讯录"
+          }
+        }
+      }
+    },
+    "Content": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "内容"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "内容"
           }
         }
       }
@@ -780,6 +1309,22 @@
         }
       }
     },
+    "Delete This Call?": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "この通話を削除しますか？"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "要删除这通电话吗？"
+          }
+        }
+      }
+    },
     "Delivered": {
       "localizations": {
         "ja": {
@@ -892,6 +1437,38 @@
         }
       }
     },
+    "Dismiss": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "閉じる"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "关闭"
+          }
+        }
+      }
+    },
+    "Don't Keep": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "記憶しない"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "不记"
+          }
+        }
+      }
+    },
     "Done": {
       "localizations": {
         "ja": {
@@ -904,6 +1481,38 @@
           "stringUnit": {
             "state": "translated",
             "value": "完成"
+          }
+        }
+      }
+    },
+    "Earlier Calls": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "これまでの通話"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "以前的电话"
+          }
+        }
+      }
+    },
+    "Edit": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "編集"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "编辑"
           }
         }
       }
@@ -972,6 +1581,38 @@
         }
       }
     },
+    "For example: Allergy": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "例: アレルギー"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "例如：过敏"
+          }
+        }
+      }
+    },
+    "For example: I can't eat shrimp": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "例: エビが食べられません"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "例如：我不能吃虾"
+          }
+        }
+      }
+    },
     "Forever": {
       "localizations": {
         "ja": {
@@ -984,6 +1625,54 @@
           "stringUnit": {
             "state": "translated",
             "value": "永久"
+          }
+        }
+      }
+    },
+    "Forget “%@”": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "「%@」を忘れる"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "不再记住“%@”"
+          }
+        }
+      }
+    },
+    "From %@": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@より"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "来自 %@"
+          }
+        }
+      }
+    },
+    "From an earlier call": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "以前の通話より"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "来自以前的电话"
           }
         }
       }
@@ -1036,6 +1725,70 @@
         }
       }
     },
+    "Getting Ready…": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "準備中…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在准备…"
+          }
+        }
+      }
+    },
+    "Give Back": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "アシスタントに戻す"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "交还助理"
+          }
+        }
+      }
+    },
+    "Given by you": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "あなたが指定した番号"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你提供的号码"
+          }
+        }
+      }
+    },
+    "Giving the Call Back…": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "アシスタントに戻しています…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在交还给助理…"
+          }
+        }
+      }
+    },
     "Go to Services > Hedy.": {
       "localizations": {
         "ja": {
@@ -1048,6 +1801,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "前往“服务”>“Hedy”"
+          }
+        }
+      }
+    },
+    "Hanging up ends the call.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "切ると通話全体が終わります。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "挂断会结束整通电话。"
           }
         }
       }
@@ -1096,6 +1865,54 @@
           "stringUnit": {
             "state": "translated",
             "value": "隐藏"
+          }
+        }
+      }
+    },
+    "How callees are told who is calling, and the number they may be given.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "相手に伝える名前と、伝えてもよい電話番号です。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "助理会这样告诉对方你是谁，并可以把这个号码留给对方。"
+          }
+        }
+      }
+    },
+    "If They Ask": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "相手に聞かれたら"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "如果对方问起"
+          }
+        }
+      }
+    },
+    "In your own words": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自由に入力してください"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "用你自己的话写"
           }
         }
       }
@@ -1180,6 +1997,38 @@
         }
       }
     },
+    "It proposes what to remember. Nothing is kept until you confirm.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "アシスタントが記憶する内容を提案します。確認するまで保存されません。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "助理会列出它打算记住的内容，经你确认后才会保存。"
+          }
+        }
+      }
+    },
+    "Keep": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "記憶する"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "记住"
+          }
+        }
+      }
+    },
     "Keep Recordings": {
       "localizations": {
         "ja": {
@@ -1224,6 +2073,38 @@
           "stringUnit": {
             "state": "translated",
             "value": "线路"
+          }
+        }
+      }
+    },
+    "Listen": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "聴く"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "监听"
+          }
+        }
+      }
+    },
+    "Listening": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "聴いています"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "监听中"
           }
         }
       }
@@ -1292,6 +2173,38 @@
         }
       }
     },
+    "May Be Told": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "相手に伝えてよいこと"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "可以告诉对方"
+          }
+        }
+      }
+    },
+    "May They Be Told?": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "相手に伝えてもよいですか？"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "可以告诉对方吗？"
+          }
+        }
+      }
+    },
     "Message": {
       "localizations": {
         "ja": {
@@ -1336,6 +2249,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "麦克风"
+          }
+        }
+      }
+    },
+    "Might Begin Like This": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "たとえばこう切り出します"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "大概会这样开口"
           }
         }
       }
@@ -1388,6 +2317,22 @@
         }
       }
     },
+    "More": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "その他"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "更多"
+          }
+        }
+      }
+    },
     "Mute": {
       "localizations": {
         "ja": {
@@ -1416,6 +2361,38 @@
           "stringUnit": {
             "state": "translated",
             "value": "名称"
+          }
+        }
+      }
+    },
+    "Name for Callees": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "相手に伝える名前"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "对外的称呼"
+          }
+        }
+      }
+    },
+    "Needs Your Answer": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "回答が必要です"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "需要你回答"
           }
         }
       }
@@ -1452,6 +2429,38 @@
         }
       }
     },
+    "Never stored: %@": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "保存されないもの: %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "不会保存：%@"
+          }
+        }
+      }
+    },
+    "New Item": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "新規項目"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "新条目"
+          }
+        }
+      }
+    },
     "New Message": {
       "localizations": {
         "ja": {
@@ -1480,6 +2489,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "下一步"
+          }
+        }
+      }
+    },
+    "No": {
+      "comment": "The assistant may not tell the callee this personal item",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "いいえ"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "不可以"
           }
         }
       }
@@ -1564,6 +2590,70 @@
         }
       }
     },
+    "No Result": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "結果なし"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "没有结果"
+          }
+        }
+      }
+    },
+    "No number found": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "番号が見つかりません"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "没有找到号码"
+          }
+        }
+      }
+    },
+    "Nobody spoke": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "応答の声がありませんでした"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "没有人说话"
+          }
+        }
+      }
+    },
+    "Not Achieved": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "用件が済みませんでした"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未办成"
+          }
+        }
+      }
+    },
     "Not Connected": {
       "localizations": {
         "ja": {
@@ -1596,6 +2686,38 @@
         }
       }
     },
+    "Not Prepared": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "準備できませんでした"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "准备失败"
+          }
+        }
+      }
+    },
+    "Not Set": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未設定"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未设定"
+          }
+        }
+      }
+    },
     "Not connected": {
       "localizations": {
         "ja": {
@@ -1608,6 +2730,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "未连接"
+          }
+        }
+      }
+    },
+    "Not connected to your gateway": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ゲートウェイに接続していません"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未连接到网关"
           }
         }
       }
@@ -1660,6 +2798,22 @@
         }
       }
     },
+    "Now": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "進行中"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "进行中"
+          }
+        }
+      }
+    },
     "Number Changed": {
       "localizations": {
         "ja": {
@@ -1672,6 +2826,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "号码已更改"
+          }
+        }
+      }
+    },
+    "Number to Call": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "発信する番号"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "要拨打的号码"
           }
         }
       }
@@ -1704,6 +2874,70 @@
           "stringUnit": {
             "state": "translated",
             "value": "离线"
+          }
+        }
+      }
+    },
+    "On Hold": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "保留中"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "等待中"
+          }
+        }
+      }
+    },
+    "On the Phone": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "通話中"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在通话"
+          }
+        }
+      }
+    },
+    "Only After Asking You": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "確認してから決めること"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "要先问过你"
+          }
+        }
+      }
+    },
+    "Open Hedy to check.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hedy を開いて確認してください。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请打开 Hedy 查看。"
           }
         }
       }
@@ -1804,6 +3038,22 @@
         }
       }
     },
+    "Partly Settled": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "一部完了"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "部分办妥"
+          }
+        }
+      }
+    },
     "Paste": {
       "localizations": {
         "ja": {
@@ -1868,6 +3118,38 @@
         }
       }
     },
+    "Person": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "人が応対中"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "真人"
+          }
+        }
+      }
+    },
+    "Phone Menu": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "音声メニュー"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "语音菜单"
+          }
+        }
+      }
+    },
     "Phone Number": {
       "localizations": {
         "ja": {
@@ -1896,6 +3178,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "播放"
+          }
+        }
+      }
+    },
+    "Play %@": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@の声を再生"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "播放%@的声音"
           }
         }
       }
@@ -1980,6 +3278,134 @@
         }
       }
     },
+    "Practises with a simulated callee. No call is placed.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "模擬の相手と練習します。電話はかかりません。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "与模拟的对方练习，不会拨打电话。"
+          }
+        }
+      }
+    },
+    "Prepare Again": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "もう一度準備"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重新准备"
+          }
+        }
+      }
+    },
+    "Preparing the Call…": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "電話の準備をしています…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在准备这通电话…"
+          }
+        }
+      }
+    },
+    "Preparing…": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "準備中…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在准备…"
+          }
+        }
+      }
+    },
+    "Putting You Through…": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "あなたにおつなぎしています…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在转接给你…"
+          }
+        }
+      }
+    },
+    "Questions for You": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "確認したいこと"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "想问你的问题"
+          }
+        }
+      }
+    },
+    "Reached Voicemail": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "留守番電話につながりました"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "转到语音信箱"
+          }
+        }
+      }
+    },
+    "Ready to Call": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "発信できます"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "可以拨打了"
+          }
+        }
+      }
+    },
     "Recents": {
       "localizations": {
         "ja": {
@@ -1992,6 +3418,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "最近通话"
+          }
+        }
+      }
+    },
+    "Reconnecting…": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "再接続中…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在重新连接…"
           }
         }
       }
@@ -2172,6 +3614,54 @@
         }
       }
     },
+    "Rehearsal": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "リハーサル"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "演练"
+          }
+        }
+      }
+    },
+    "Rehearse": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "リハーサル"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "演练"
+          }
+        }
+      }
+    },
+    "Rehearse Again": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "もう一度リハーサル"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "再演练一次"
+          }
+        }
+      }
+    },
     "Rejected": {
       "localizations": {
         "ja": {
@@ -2220,6 +3710,38 @@
         }
       }
     },
+    "Remember This?": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "これを記憶しますか？"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "要记住这些吗？"
+          }
+        }
+      }
+    },
+    "Remembered": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "記憶していること"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "记住的内容"
+          }
+        }
+      }
+    },
     "Reply": {
       "localizations": {
         "ja": {
@@ -2236,6 +3758,54 @@
         }
       }
     },
+    "Required": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "必須"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "必答"
+          }
+        }
+      }
+    },
+    "Ringing…": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "呼び出し中…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在响铃…"
+          }
+        }
+      }
+    },
+    "Save": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "保存"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "存储"
+          }
+        }
+      }
+    },
     "Save to Files": {
       "localizations": {
         "ja": {
@@ -2248,6 +3818,70 @@
           "stringUnit": {
             "state": "translated",
             "value": "存储到“文件”"
+          }
+        }
+      }
+    },
+    "Say Goodbye": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "挨拶して終了"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "道别并挂断"
+          }
+        }
+      }
+    },
+    "Say This First": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "つながったら、まずこう話す"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "接通后先说这句"
+          }
+        }
+      }
+    },
+    "Say it in your own words. The assistant finds the number and asks for what is missing. It calls only after you confirm.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "普段の言葉で入力してください。アシスタントが番号を調べ、足りないことは質問します。発信するのは、あなたが確認したあとだけです。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "用你自己的话说就行。助理会查好号码，缺什么会问你。只有你确认之后才会拨打。"
+          }
+        }
+      }
+    },
+    "Say on the Phone": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "電話で伝える"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在电话里说"
           }
         }
       }
@@ -2396,6 +4030,22 @@
         }
       }
     },
+    "Settled": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "完了"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已办妥"
+          }
+        }
+      }
+    },
     "Share": {
       "localizations": {
         "ja": {
@@ -2460,6 +4110,38 @@
         }
       }
     },
+    "Source unknown": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "出典不明"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "来源不明"
+          }
+        }
+      }
+    },
+    "Speak Now": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自分で話す"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "我来说"
+          }
+        }
+      }
+    },
     "Speaker": {
       "localizations": {
         "ja": {
@@ -2488,6 +4170,38 @@
           "stringUnit": {
             "state": "translated",
             "value": "第 %1$lld 步，共 %2$lld 步"
+          }
+        }
+      }
+    },
+    "Stop": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "停止"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "停止"
+          }
+        }
+      }
+    },
+    "Stop %@": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@の声を停止"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "停止播放%@的声音"
           }
         }
       }
@@ -2563,6 +4277,86 @@
         }
       }
     },
+    "Summing Up…": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "まとめています…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在总结…"
+          }
+        }
+      }
+    },
+    "Tap the play button to hear a voice, and its name to choose it.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "再生ボタンをタップすると試聴でき、名前をタップすると選択できます。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "轻点播放按钮试听，轻点名字选用。"
+          }
+        }
+      }
+    },
+    "Tell Assistant": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "アシスタントに伝える"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "告诉助理"
+          }
+        }
+      }
+    },
+    "Tell the Assistant About You": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自分のことを伝える"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "告诉助理你的情况"
+          }
+        }
+      }
+    },
+    "Tell the assistant…": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "アシスタントに伝える…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "告诉助理…"
+          }
+        }
+      }
+    },
     "Text Message": {
       "localizations": {
         "ja": {
@@ -2579,6 +4373,422 @@
         }
       }
     },
+    "The Line May Still Be Open": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "回線がまだつながっている可能性があります"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "线路可能还没有断开"
+          }
+        }
+      }
+    },
+    "The assistant asks them to wait.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "アシスタントが相手に待ってもらいます。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "助理会请对方稍等。"
+          }
+        }
+      }
+    },
+    "The assistant calls %@ now and may tell them: %@": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "アシスタントが今すぐ %1$@ に発信し、次の内容を相手に伝えることがあります: %2$@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "助理现在就会拨打 %1$@，并可以告诉对方：%2$@"
+          }
+        }
+      }
+    },
+    "The assistant calls %@ now.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "アシスタントが今すぐ %@ に発信します。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "助理现在就会拨打 %@。"
+          }
+        }
+      }
+    },
+    "The assistant didn't get that. Try again when it's back online.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "アシスタントに届きませんでした。オンラインに戻ってからもう一度お試しください。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "助理没有收到。等它重新上线后请再试一次。"
+          }
+        }
+      }
+    },
+    "The assistant didn't respond. The call may still be going on.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "アシスタントが応答しませんでした。通話はまだ続いている可能性があります。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "助理没有回应，电话可能还没有挂断。"
+          }
+        }
+      }
+    },
+    "The assistant didn't respond. Try again.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "アシスタントから応答がありません。もう一度お試しください。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "助理没有回应，请重试。"
+          }
+        }
+      }
+    },
+    "The assistant doesn't call again.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "アシスタントはもうかけ直しません。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "助理不再重拨。"
+          }
+        }
+      }
+    },
+    "The assistant falls silent, and they hear you.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "アシスタントは話すのをやめ、相手にあなたの声が聞こえます。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "助理停止说话，对方会听到你的声音。"
+          }
+        }
+      }
+    },
+    "The assistant goes on with the call.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "アシスタントが通話を続けます。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "助理继续这通电话。"
+          }
+        }
+      }
+    },
+    "The assistant is offline": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "アシスタントはオフラインです"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "助理当前离线"
+          }
+        }
+      }
+    },
+    "The assistant looks up the number and works out what to say and ask. You can leave this screen meanwhile.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "アシスタントが番号を調べ、話す内容と確認することを考えています。この画面を離れてもかまいません。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "助理正在查号码，并想好要说什么、问什么。你可以先离开这个页面。"
+          }
+        }
+      }
+    },
+    "The assistant lost its connection": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "アシスタントの接続が切れました"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "助理断线了"
+          }
+        }
+      }
+    },
+    "The assistant pressed %@": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "アシスタントが %@ を押しました"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "助理按了 %@"
+          }
+        }
+      }
+    },
+    "The assistant tells callees who ask, except for items marked with a lock: for those it asks you each time. Passwords, codes, cards and ID numbers are never stored.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "相手に聞かれると、アシスタントはそのまま伝えます。鍵の付いた項目は毎回あなたに確認します。パスワード、認証コード、カード番号、身分証の番号は保存されません。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "对方问起时，助理会直接告诉对方；带锁的条目每次都会先问你。密码、验证码、银行卡号和证件号码一律不会保存。"
+          }
+        }
+      }
+    },
+    "The assistant's phone line isn't working right now.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "アシスタントの電話回線は現在使用できません。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "助理的电话线路目前不可用。"
+          }
+        }
+      }
+    },
+    "The assistant's voice service isn't available": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "アシスタントの音声サービスを使用できません"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "助理的语音服务不可用"
+          }
+        }
+      }
+    },
+    "The call can't be placed without one.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "番号がないと発信できません。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "没有号码就无法拨打。"
+          }
+        }
+      }
+    },
+    "The call couldn't be prepared": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "電話の準備ができませんでした"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这通电话没能准备好"
+          }
+        }
+      }
+    },
+    "The call didn't get through": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "つながりませんでした"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "没有打通"
+          }
+        }
+      }
+    },
+    "The call ended": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "通話が終了しました"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "通话已结束"
+          }
+        }
+      }
+    },
+    "The call failed": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "通話に失敗しました"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "通话失败"
+          }
+        }
+      }
+    },
+    "The call was interrupted": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "通話が中断されました"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "通话中断了"
+          }
+        }
+      }
+    },
+    "The line may still be open. Check that the call has really ended.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "回線がまだつながっている可能性があります。通話が本当に終了しているか確認してください。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "线路可能还没有断开。请检查这通电话是否真的结束了。"
+          }
+        }
+      }
+    },
+    "The number can't be reached": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "この番号につながりませんでした"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法接通该号码"
+          }
+        }
+      }
+    },
+    "The phone system didn't confirm the hang-up. Check that the call has really ended.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "電話システムから切断の確認が得られませんでした。通話が本当に終了しているか確認してください。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "电话系统没有确认已挂断。请检查这通电话是否真的结束了。"
+          }
+        }
+      }
+    },
     "The same as the device ID shown for this iPhone on the router's Hedy page.": {
       "localizations": {
         "ja": {
@@ -2591,6 +4801,200 @@
           "stringUnit": {
             "state": "translated",
             "value": "与路由器 Hedy 页面上显示的此 iPhone 的终端编号一致。"
+          }
+        }
+      }
+    },
+    "The summary and the transcript will be deleted from the assistant.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "アシスタントに保存されている要約と通話内容が削除されます。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "助理保存的总结和通话记录将被删除。"
+          }
+        }
+      }
+    },
+    "The summary failed; the transcript is complete.": {
+      "comment": "Sent by the assistant in English; looked up by String.inAppLanguage.",
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "要約に失敗しましたが、通話内容はすべて残っています。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "总结失败了，但通话内容是完整的。"
+          }
+        }
+      }
+    },
+    "The time limit was reached": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "通話時間の上限に達しました"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已到通话时长上限"
+          }
+        }
+      }
+    },
+    "There was nothing to remember.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "記憶する内容はありませんでした。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "没有需要记住的内容。"
+          }
+        }
+      }
+    },
+    "They can't hear you any more.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "相手にはもう声が届きません。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "对方已经听不到你说话了。"
+          }
+        }
+      }
+    },
+    "They hung up": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "相手が電話を切りました"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "对方挂断了"
+          }
+        }
+      }
+    },
+    "They want to talk with you. Answer the call on your phone.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "相手がご本人と話したいそうです。iPhoneの着信に出てください。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "对方想和你本人说话，请接听手机来电。"
+          }
+        }
+      }
+    },
+    "They want to talk with you. Speak from the device that is listening.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "相手があなたと話したいそうです。聞いているデバイスから話してください。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "对方想和你说话，请在正在监听的设备上说。"
+          }
+        }
+      }
+    },
+    "They want to talk with you. Tap Speak Now.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "相手があなたと話したいそうです。「自分で話す」をタップしてください。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "对方想和你说话，点“我来说”。"
+          }
+        }
+      }
+    },
+    "They're waiting. Speak first.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "相手が待っています。先に話しかけてください。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "对方在等你，请先开口。"
+          }
+        }
+      }
+    },
+    "This Call Was Deleted": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "この通話は削除されました"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这通电话已删除"
+          }
+        }
+      }
+    },
+    "This call will probably need these. If you leave one off, the assistant asks you when it comes up.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "この電話で必要になりそうな項目です。オフのままにすると、話に出たときにアシスタントが確認します。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这通电话很可能会用到这些。没有打开的条目，对方问起时助理会先问你。"
           }
         }
       }
@@ -2643,6 +5047,38 @@
         }
       }
     },
+    "To Do": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "残っていること"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "还要做的事"
+          }
+        }
+      }
+    },
+    "To Find Out": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "確認すること"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "要问清楚的事"
+          }
+        }
+      }
+    },
     "To:": {
       "localizations": {
         "ja": {
@@ -2655,6 +5091,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "收件人："
+          }
+        }
+      }
+    },
+    "Transcript": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "通話内容"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "通话内容"
           }
         }
       }
@@ -2755,6 +5207,22 @@
         }
       }
     },
+    "Update Plan": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "プランを更新"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "更新方案"
+          }
+        }
+      }
+    },
     "Version %@": {
       "localizations": {
         "ja": {
@@ -2771,6 +5239,54 @@
         }
       }
     },
+    "Voice": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "声"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "声音"
+          }
+        }
+      }
+    },
+    "Voicemail": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "留守番電話"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "语音信箱"
+          }
+        }
+      }
+    },
+    "Voicemail answered": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "留守番電話につながりました"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "转到了语音信箱"
+          }
+        }
+      }
+    },
     "Welcome to Hedy": {
       "localizations": {
         "ja": {
@@ -2783,6 +5299,38 @@
           "stringUnit": {
             "state": "translated",
             "value": "欢迎使用 Hedy"
+          }
+        }
+      }
+    },
+    "What It Is": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "項目名"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这是什么"
+          }
+        }
+      }
+    },
+    "What is the call for?": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "何のための電話ですか？"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "想让助理打电话做什么？"
           }
         }
       }
@@ -2819,6 +5367,87 @@
         }
       }
     },
+    "Will ask you": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "あなたに確認します"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "会来问你"
+          }
+        }
+      }
+    },
+    "Yes": {
+      "comment": "The assistant may tell the callee this personal item. Must be a plain yes that the assistant knows: yes, 可以, はい",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "はい"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "可以"
+          }
+        }
+      }
+    },
+    "You": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自分"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你"
+          }
+        }
+      }
+    },
+    "You Could Say": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "こう話せます"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "可以这样说"
+          }
+        }
+      }
+    },
+    "You answered: %@": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "あなたの回答: %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你回答了：%@"
+          }
+        }
+      }
+    },
     "You can now make calls and send messages with this number.": {
       "localizations": {
         "ja": {
@@ -2835,6 +5464,246 @@
         }
       }
     },
+    "You couldn't be connected. Try again.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "接続できませんでした。もう一度お試しください。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "没有接通，请再试一次。"
+          }
+        }
+      }
+    },
+    "You ended the call": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "あなたが通話を終了しました"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你结束了通话"
+          }
+        }
+      }
+    },
+    "You had it say goodbye": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "終わりの挨拶を頼みました"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你让助理道别"
+          }
+        }
+      }
+    },
+    "You had it say: %@": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "相手に伝えるよう頼みました: %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你让助理说：%@"
+          }
+        }
+      }
+    },
+    "You hear both sides. They can't hear you.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "双方の声が聞こえます。相手にあなたの声は聞こえません。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你能听到双方说话，对方听不到你。"
+          }
+        }
+      }
+    },
+    "You pressed %@": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ を押しました"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你按了 %@"
+          }
+        }
+      }
+    },
+    "You told the assistant: %@": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "アシスタントに伝えました: %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你告诉助理：%@"
+          }
+        }
+      }
+    },
+    "You'll hear the next call.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "次の通話から聞こえます。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "下一次拨打时开始监听。"
+          }
+        }
+      }
+    },
+    "You're Talking on the Assistant's Call": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "アシスタントの通話で話し中です"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你正在助理的通话里"
+          }
+        }
+      }
+    },
+    "You're on the Line": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "あなたが通話中です"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你正在和对方通话"
+          }
+        }
+      }
+    },
+    "Your Language": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "あなたの言語"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你的语言"
+          }
+        }
+      }
+    },
+    "Your Request": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "依頼内容"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你的要求"
+          }
+        }
+      }
+    },
+    "Your answer": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "あなたの回答"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你的回答"
+          }
+        }
+      }
+    },
+    "Your answer is needed: %@": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "回答が必要です: %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "需要你回答：%@"
+          }
+        }
+      }
+    },
+    "Your answer may not have arrived": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "回答が届いていない可能性があります"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你的回答可能没有送达"
+          }
+        }
+      }
+    },
     "hedy://pair?…": {
       "localizations": {
         "ja": {
@@ -2847,6 +5716,150 @@
           "stringUnit": {
             "state": "translated",
             "value": "hedy://pair?…"
+          }
+        }
+      }
+    },
+    "international number: charged at international rates": {
+      "comment": "Sent by the assistant in English; looked up by String.inAppLanguage.",
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "国際電話番号: 国際通話料金がかかります"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "国际号码：按国际通话费率计费"
+          }
+        }
+      }
+    },
+    "man in his 20s, light and easygoing": {
+      "comment": "Sent by the assistant in English; looked up by String.inAppLanguage.",
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "20代の男性、軽やかで気さくな声"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "二十多岁的男性，轻松随和"
+          }
+        }
+      }
+    },
+    "man in his 40s, low and composed": {
+      "comment": "Sent by the assistant in English; looked up by String.inAppLanguage.",
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "40代の男性、低く落ち着いた声"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "四十多岁的男性，低沉稳重"
+          }
+        }
+      }
+    },
+    "man, GPT-Live's own": {
+      "comment": "Sent by the assistant in English; looked up by String.inAppLanguage.",
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "男性、GPT-Live 標準"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "男声，GPT-Live 自带"
+          }
+        }
+      }
+    },
+    "navi-dial number: charged per minute, not covered by flat-rate plans": {
+      "comment": "Sent by the assistant in English; looked up by String.inAppLanguage.",
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ナビダイヤル: 1分ごとに料金がかかり、かけ放題プランの対象外です"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Navi-Dial 号码：按分钟计费，不包含在定额通话套餐内"
+          }
+        }
+      }
+    },
+    "woman in her 20s, bright and friendly": {
+      "comment": "Sent by the assistant in English; looked up by String.inAppLanguage.",
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "20代の女性、明るく親しみやすい声"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "二十多岁的女性，明快亲切"
+          }
+        }
+      }
+    },
+    "woman in her 30s, calm and warm": {
+      "comment": "Sent by the assistant in English; looked up by String.inAppLanguage.",
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "30代の女性、落ち着いて温かい声"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "三十多岁的女性，沉稳温和"
+          }
+        }
+      }
+    },
+    "woman, GPT-Live's own": {
+      "comment": "Sent by the assistant in English; looked up by String.inAppLanguage.",
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "女性、GPT-Live 標準"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "女声，GPT-Live 自带"
           }
         }
       }

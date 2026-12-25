@@ -43,6 +43,18 @@ struct SettingsView: View {
                     }
                 }
 
+                if model.assistant.isShown {
+                    Section {
+                        NavigationLink {
+                            AssistantProfileView()
+                        } label: {
+                            SettingsRow(icon: "person.wave.2.fill", color: .indigo, title: "Assistant") {
+                                Text(verbatim: model.assistant.state.profile?.name ?? "").foregroundStyle(.secondary).lineLimit(1)
+                            }
+                        }
+                    }
+                }
+
                 Section {
                     Button {
                         open(UIApplication.openDefaultApplicationsSettingsURLString)

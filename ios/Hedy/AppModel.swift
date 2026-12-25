@@ -30,7 +30,9 @@ final class AppModel {
     private(set) var setupComplete = UserDefaults.standard.bool(forKey: "setupComplete")
     var dialRequest: String?
     var openThread: String?
-    /// Tab to switch to (`keypad`, `recents`, `messages`, `settings`).
+    /// Call of the assistant to show.
+    var openJob: String?
+    /// Tab to switch to (`keypad`, `recents`, `messages`, `assistant`, `settings`).
     var openTab: String?
     /// Development: open the detail of the n-th row in Recents.
     var openRecent: Int?
@@ -43,22 +45,45 @@ final class AppModel {
     let recordings = RecordingLibrary()
 
     @ObservationIgnored private(set) var client: GatewayClient?
+    @ObservationIgnored private var disconnecting: Task<Void, Never>?
     @ObservationIgnored private var eventsTask: Task<Void, Never>?
     @ObservationIgnored private let messageFile = FileStore<[StoredMessage]>("messages.json")
     @ObservationIgnored private let recentsFile = FileStore<[RecentCall]>("recents.json")
     @ObservationIgnored private var lastSeq: Int64 = UserDefaults.standard.object(forKey: "lastSeq") as? Int64 ?? 0
     @ObservationIgnored private(set) lazy var calls = CallManager(model: self)
+    @ObservationIgnored private(set) lazy var assistant = AssistantModel(model: self)
     @ObservationIgnored private var launched = false
 
     private init() {
+        #if DEBUG
+        if AssistantDemo.stage != nil { return }
+        #endif
         pairing = PairingStore.load()
         messages = messageFile.load() ?? []
         recents = recentsFile.load() ?? []
     }
 
+    #if DEBUG
+    /// Development: the app as if paired and connected, with the made-up
+    /// assistant of `AssistantDemo` and nothing of what is stored.
+    private func startDemo(_ stage: String) {
+        pairing = AssistantDemo.pairing
+        setupComplete = true
+        connection = .connected("wifi")
+        line.gatewayName = "Home"
+        line.registered = true
+        line.number = "+815000000000"
+        line.agent = true
+        assistant.demo = AssistantDemo(model: self, stage: stage)
+    }
+    #endif
+
     func launch() {
         guard !launched else { return }
         launched = true
+        #if DEBUG
+        if let stage = AssistantDemo.stage { return startDemo(stage) }
+        #endif
         NotificationCenter.default.addObserver(forName: .CNContactStoreDidChange, object: nil, queue: .main) { _ in
             MainActor.assumeIsolated { AppModel.shared.reloadContacts() }
         }
@@ -79,6 +104,9 @@ final class AppModel {
     /// frozen socket for a live phone. Pushes wake us for calls and messages.
     func enteredBackground() {
         guard calls.active == nil else { return }
+        #if DEBUG
+        if AssistantDemo.stage != nil { return }
+        #endif
         // Stop the client there is now: the task runs later, when `client`
         // may already be the next one (or nil), and the old one would keep
         // reconnecting with a pairing the gateway no longer knows.
@@ -151,6 +179,7 @@ final class AppModel {
             UserDefaults.standard.set(lastSeq, forKey: "lastSeq")
             saveMessages()
             recentsFile.save(recents)
+            assistant.reset()
             startClient()
         } catch {
             pairingError = String(localized: "Invalid pairing link")
@@ -180,13 +209,14 @@ final class AppModel {
         pairing = nil
         line = LineState()
         connection = .offline(nil)
+        assistant.reset()
     }
 
     // MARK: Gateway connection
 
     var helloMessage: JSON {
         var hello: [String: JSON] = ["t": "hello", "app": .string(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0"),
-                                     "os": .string("iOS \(ProcessInfo.processInfo.operatingSystemVersionString)"), "wants": ["calls", "messages"]]
+                                     "os": .string("iOS \(ProcessInfo.processInfo.operatingSystemVersionString)"), "wants": ["calls", "messages", "ai"]]
         if let token = calls.voipToken {
             #if DEBUG
             let sandbox = true
@@ -202,6 +232,9 @@ final class AppModel {
 
     func startClient() {
         guard let pairing else { return }
+        #if DEBUG
+        if AssistantDemo.stage != nil { return }
+        #endif
         // Stop the client there is now: the task runs later, when `client`
         // may already be the next one (or nil), and the old one would keep
         // reconnecting with a pairing the gateway no longer knows.
@@ -254,7 +287,19 @@ final class AppModel {
         if client == nil { startClient() }
         guard let client else { throw TransportError.closed }
         try await client.connectOnce()
+        if UIApplication.shared.applicationState == .background { disconnectSoon() }
         return client
+    }
+
+    /// The app went to the background while it was connecting, or was woken up
+    /// there: nothing else ends that session. Leaves time for what it is for.
+    private func disconnectSoon() {
+        guard disconnecting == nil else { return }
+        disconnecting = Task {
+            try? await Task.sleep(for: .seconds(20))
+            disconnecting = nil
+            if UIApplication.shared.applicationState == .background { enteredBackground() }
+        }
     }
 
     func send(_ m: JSON) {
@@ -266,12 +311,14 @@ final class AppModel {
         switch e {
         case .connected(let via):
             connection = .connected(via)
+            calls.reconnected()
             send(["t": "msg.sync", "after": .number(Double(lastSeq))])
         case .disconnected(let why):
             connection = .offline(why)
         case .state(let s):
             line = s
             if let n = s.number, !n.isEmpty { UserDefaults.standard.set(n, forKey: "lineNumber") }
+            assistant.gatewayReported(agent: s.agent)
         case .message(let m):
             store(m)
         case .messageBatch(let items, let last):
@@ -283,6 +330,8 @@ final class AppModel {
                 messages[i].error = error
                 saveMessages()
             }
+        case .assistant(let m):
+            assistant.handle(m)
         default:
             calls.handle(e)
         }

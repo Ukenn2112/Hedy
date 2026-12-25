@@ -30,6 +30,7 @@ final class MediaPath: @unchecked Sendable {
     let transmit: (Data) -> Void
     let close: () -> Void
     var srtt: Double?           // seconds
+    var bestRtt: Double?
     var lastReply: Date?
     var lastHeard: Date?        // any authenticated packet, audio included
     var sentProbes = 0
@@ -78,8 +79,14 @@ public final class MediaSession: @unchecked Sendable {
     private var directTargets: [(host: String, port: UInt16)] = []
     private var relayServer: TurnServer?
     private var onRelayCandidate: (@Sendable (String) -> Void)?
-    /// The gateway's relayed address, for allocations opened later.
+    /// The gateway's relayed addresses, for allocations opened later: the first,
+    /// and the one over its second line if it has one.
     private var relayPeer: String?
+    private var relayStandby: String?
+    private var relayPeers: [String] { relayPeer == relayStandby ? [relayPeer].compactMap { $0 } : [relayPeer, relayStandby].compactMap { $0 } }
+    private var started = Date()
+    private var nextRevival = Date.distantPast
+    private var round = 1, won = 0
     private var watcher: NetworkWatcher?
 
     public init(params: MediaParams, onAudio: @escaping @Sendable (UInt32, UInt32, Data) -> Void) {
@@ -123,14 +130,26 @@ public final class MediaSession: @unchecked Sendable {
 
     /// A new TURN allocation; its relayed address goes to the gateway, which
     /// then sends to it instead of the previous one.
-    private func openRelay(_ server: TurnServer, onCandidate: @escaping @Sendable (String) -> Void) {
+    private func openRelay(_ server: TurnServer, avoiding: NWInterface.InterfaceType? = nil, onCandidate: @escaping @Sendable (String) -> Void) {
         guard !stopped else { return }
-        let t = TurnClient(server: server)
+        let t = TurnClient(server: server, avoiding: avoiding), round = self.round
         let path = MediaPath(name: "relay", transmit: { [weak t] in t?.send($0) }, close: { [weak self, weak t] in
             t?.cancel()
             if let self, let t { self.turns.removeAll { $0 === t } }
         })
-        t.onRelayed = { onCandidate($0) }
+        // The gateway sends to one address: the first that is there wins its round,
+        // so a network that leads nowhere does not count.
+        t.onRelayed = { [weak self, weak t, weak path] address in
+            guard let self, let t, let path else { return }
+            guard round > self.won else {
+                path.close()
+                self.paths.removeAll { $0 === path }
+                return
+            }
+            self.won = round
+            self.turn = t
+            onCandidate(address)
+        }
         t.onBound = { [weak self, weak path] in
             guard let self, let path else { return }
             path.ready = true
@@ -141,8 +160,7 @@ public final class MediaSession: @unchecked Sendable {
             self.handle(data, from: path)
         }
         t.onFailure = { HedyLog.log("relay path unavailable: \($0)") }
-        if let relayPeer { t.setPeer(relayPeer) }
-        turn = t
+        t.setPeers(relayPeers)
         turns.append(t)
         paths.append(path)
         t.start(queue: queue)
@@ -153,15 +171,34 @@ public final class MediaSession: @unchecked Sendable {
     /// bound to the address it came from). The old paths keep carrying audio
     /// until a new one answers; the ones that went quiet are closed after a while.
     public func networkChanged() {
-        queue.async { [weak self] in
-            guard let self, !self.stopped else { return }
-            let old = self.paths
-            HedyLog.log("media: network changed, reopening \(old.count) path(s)")
-            for d in self.directTargets { self.openDirect(host: d.host, port: d.port) }
-            if let s = self.relayServer, let cb = self.onRelayCandidate { self.openRelay(s, onCandidate: cb) }
-            self.queue.asyncAfter(deadline: .now() + 6) { [weak self] in self?.prune(old) }
-        }
+        queue.async { [weak self] in self?.reopen("network changed") }
     }
+
+    private func reopen(_ why: String, everywhere: Bool = false) {
+        guard !stopped else { return }
+        let old = paths
+        HedyLog.log("media: \(why), reopening \(old.count) path(s)")
+        nextRevival = Date().addingTimeInterval(5)
+        round += 1
+        for d in directTargets { openDirect(host: d.host, port: d.port) }
+        if let s = relayServer, let cb = onRelayCandidate {
+            openRelay(s, onCandidate: cb)
+            if everywhere, let used = watcher?.toAvoid { openRelay(s, avoiding: used, onCandidate: cb) }
+        }
+        queue.asyncAfter(deadline: .now() + 6) { [weak self] in self?.prune(old) }
+    }
+
+    /// Nothing comes over any path although the network is said to be there (a
+    /// carrier dropped the mapping, the relay lost the allocation): start over.
+    /// The gateway is heard at least every 200 ms, so this is not mere silence.
+    private func reviveIfDead(_ now: Date) {
+        guard now >= nextRevival, now.timeIntervalSince(paths.compactMap(\.lastHeard).max() ?? started) > Self.reviveAfter else { return }
+        reopen("nothing is heard any more", everywhere: true)
+        onSilence?()
+    }
+    private static let reviveAfter: Double = 1.5
+    /// Nothing comes over any path: the control session may have to move as well.
+    public var onSilence: (@Sendable () -> Void)?
 
     /// Closes paths from before a network change, except the active one.
     private func prune(_ old: [MediaPath]) {
@@ -176,11 +213,28 @@ public final class MediaSession: @unchecked Sendable {
     public func setRelayPeer(_ addr: String) {
         queue.async {
             self.relayPeer = addr
-            self.turn?.setPeer(addr)
+            for t in self.turns { t.setPeers(self.relayPeers) }
         }
     }
 
+    /// The gateway's address over its second line (`relay.standby`).
+    public func setRelayStandby(_ addr: String) {
+        queue.async {
+            self.relayStandby = addr
+            for t in self.turns { t.setPeers(self.relayPeers) }
+        }
+    }
+
+    /// The gateway may have missed this side's address while the control session was down.
+    public func repeatRelayCandidate() {
+        queue.async { if let a = self.turn?.relayed { self.onRelayCandidate?(a) } }
+    }
+
+    /// How many of the gateway's lines the relay path uses now.
+    public var relayLines: Int { queue.sync { turn?.boundPeers.count ?? 0 } }
+
     public func start() {
+        queue.async { self.started = Date(); self.nextRevival = self.started.addingTimeInterval(5) }
         if watcher == nil {
             watcher = NetworkWatcher(queue: queue) { [weak self] satisfied, _ in
                 if satisfied { self?.networkChanged() }
@@ -285,8 +339,27 @@ public final class MediaSession: @unchecked Sendable {
         let now = Date()
         for t in turns { t.tick(now) }
         for p in paths where p.ready && now >= p.nextProbe { probe(p) }
+        reviveIfDead(now)
         select()
+        judgeCongestion(now)
     }
+
+    /// Answers that take much longer than the quickest one mean that packets queue
+    /// up on a slow line somewhere: `onCongestion(true)` asks for a lower bit rate.
+    private func judgeCongestion(_ now: Date) {
+        guard let a = active, let rtt = a.srtt else { return }
+        a.bestRtt = min(a.bestRtt ?? rtt, rtt)
+        if rtt > a.bestRtt! + 0.15 { slowUntil = now.addingTimeInterval(20) }
+        let slow = now < slowUntil
+        if slow != congested {
+            congested = slow
+            HedyLog.log("media: \(slow ? "the line is slow (\(Int(rtt * 1000)) ms), lowering" : "raising") the bit rate")
+            onCongestion?(slow)
+        }
+    }
+    private var slowUntil = Date.distantPast
+    private var congested = false
+    var onCongestion: ((Bool) -> Void)?
 
     /// Path selection rules of protocol §4.
     private func select() {

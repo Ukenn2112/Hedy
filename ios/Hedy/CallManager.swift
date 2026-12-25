@@ -25,8 +25,15 @@ final class CallManager: NSObject {
         var startedConnecting = false
         var audioActive = false
         var relayPeer: String?
+        var relayStandby: String?
         /// Recording was asked for before the call's media was up.
         var recordWhenMediaStarts = false
+        /// The assistant's call that the owner hears on this one.
+        var listensTo: String?
+        /// Ended by the app for a while, not by the owner.
+        var paused = false
+        /// The assistant's call that this one puts the owner on.
+        var handsOver: String?
 
         init(id: UUID, peer: String, name: String?, outgoing: Bool) {
             self.id = id
@@ -42,9 +49,15 @@ final class CallManager: NSObject {
         var outgoing: Bool
         var connectedAt: Date?
         var path: String?
+        /// The assistant's call that the owner hears on this one: that call's screen has its controls.
+        var listensTo: String?
+        /// The assistant's call that this one puts the owner on.
+        var handsOver: String?
     }
 
     private(set) var active: Summary?
+    /// A call was asked for that would have hung up on the assistant's callee, with whom the owner talks.
+    var refusesCall = false
     private(set) var muted = false
     private(set) var speakerOn = false
     /// When the active call started recording; nil while it is not recording.
@@ -186,7 +199,7 @@ final class CallManager: NSObject {
 
     private func refreshSummary() {
         let c = calls.values.filter { !$0.ended }.sorted { $0.created < $1.created }.last
-        active = c.map { Summary(id: $0.id, peer: $0.peer, outgoing: $0.outgoing, connectedAt: $0.connectedAt, path: $0.session?.media.pathInfo.first(where: \.active)?.name) }
+        active = c.map { Summary(id: $0.id, peer: $0.peer, outgoing: $0.outgoing, connectedAt: $0.connectedAt, path: $0.session?.media.pathInfo.first(where: \.active)?.name, listensTo: $0.listensTo, handsOver: $0.handsOver) }
     }
 
     private func conversation(_ id: UUID) -> Conversation? { manager.conversations.first { $0.uuid == id } }
@@ -195,17 +208,58 @@ final class CallManager: NSObject {
         let s = AVAudioSession.sharedInstance()
         try? s.setCategory(.playAndRecord, mode: .voiceChat, options: [.allowBluetoothHFP])
         try? s.setPreferredIOBufferDuration(0.01)
+        try? s.setAllowHapticsAndSystemSoundsDuringRecording(true) // off by default: nothing would be felt during a call
     }
 
     // MARK: Outgoing
 
+    /// The owner talks on the assistant's call, or is about to: ending that would hang up on the callee.
+    var speaksForAssistant: Bool {
+        guard let job = active?.listensTo else { return false }
+        let live = model.assistant.state.live
+        return model.assistant.stepsIn == job || live?.id == job && (live?.handover?.state == .talking || live?.handover?.state == .returning)
+    }
+
     func startOutgoing(to number: String) {
-        let id = UUID()
-        calls[id] = Call(id: id, peer: number, name: nil, outgoing: true)
-        refreshSummary()
+        guard !speaksForAssistant else { refusesCall = true; return }
         let shown = PhoneFormat.systemHandle(number)
-        let action = StartConversationAction(conversationUUID: id, handles: [Handle(type: .phoneNumber, value: shown, displayName: ContactNames.shared.name(for: number) ?? shown)], isVideo: false)
+        start(Call(id: UUID(), peer: number, name: nil, outgoing: true),
+              handle: Handle(type: .phoneNumber, value: shown, displayName: ContactNames.shared.name(for: number) ?? shown))
+    }
+
+    /// Calls the assistant, to hear the call it is on. It answers at once; the
+    /// callee does not hear the owner before they take over.
+    func listen(to job: AssistantJob) {
+        guard active == nil, !job.listen.isEmpty else { return }
+        UserDefaults.standard.set(job.listen, forKey: Self.assistantLineKey)
+        let call = Call(id: UUID(), peer: job.listen, name: job.brief?.callee, outgoing: true)
+        call.listensTo = job.id
+        start(call, handle: Handle(type: .generic, value: job.listen, displayName: job.brief?.callee ?? job.listen))
+    }
+
+    /// What the app last called to hear the assistant. The system keeps such calls in its Recents too.
+    private static let assistantLineKey = "assistantLine"
+
+    /// Makes way for another call: the gateway has one at a time.
+    func pauseListening() {
+        for call in calls.values where call.listensTo != nil && !call.ended {
+            call.paused = true
+            end(call.id)
+        }
+    }
+
+    private func start(_ call: Call, handle: Handle) {
+        let id = call.id
+        let before = calls.values.filter { $0.listensTo != nil && !$0.ended }
+        calls[id] = call
+        refreshSummary()
+        let action = StartConversationAction(conversationUUID: id, handles: [handle], isVideo: false)
         Task {
+            for old in before {
+                old.paused = true
+                try? await manager.perform([EndConversationAction(conversationUUID: old.id)])
+                for _ in 0..<20 where !old.ended { try? await Task.sleep(for: .milliseconds(50)) }
+            }
             do { try await manager.perform([action]) } catch {
                 finish(id, outcome: .failed)
             }
@@ -223,20 +277,35 @@ final class CallManager: NSObject {
         Task { try? await manager.perform([EndConversationAction(conversationUUID: id)]) }
     }
 
+    /// Takes a call that rings, as with the system's button.
+    func answer(_ id: UUID) {
+        Task {
+            do { try await manager.perform([JoinConversationAction(conversationUUID: id)]) } catch { HedyLog.log("could not join call \(id): \(error)") }
+        }
+    }
+
     // MARK: Incoming
 
     /// Reports an incoming call to the system; `completion` runs once it is reported.
     private func reportIncoming(id: UUID, from: String, name: String?, completion: (() -> Void)? = nil) {
         if calls[id] != nil { completion?(); return }
+        // The assistant putting the owner through: show whom it has on the line.
+        let job = model.assistant.handover(from: from), number = job?.rehearsal == false ? job?.brief?.number ?? "" : ""
+        let from = number.isEmpty ? from : number, name = job?.brief?.callee ?? name
         calls[id] = Call(id: id, peer: from, name: name, outgoing: false)
+        calls[id]?.handsOver = job?.id
         refreshSummary()
         let shown = from.isEmpty ? String(localized: "Unknown") : PhoneFormat.systemHandle(from)
         let display = ContactNames.shared.name(for: from) ?? name ?? shown
         let handle = Handle(type: from.isEmpty ? .generic : .phoneNumber, value: shown, displayName: display)
+        let joins = job.map(model.assistant.takesOver) ?? false
         Task {
             do {
                 try await manager.reportNewIncomingConversation(uuid: id, update: Conversation.Update(members: [handle]))
                 model.send(["t": "call.ack", "id": .string(id.uuidString)])
+                if joins { // asked for with a tap in the app; if this fails, it just rings
+                    do { try await manager.perform([JoinConversationAction(conversationUUID: id)]) } catch { HedyLog.log("could not join the hand-over by itself: \(error)") }
+                }
             } catch {
                 // Blocked caller or Do Not Disturb: let the gateway reject it.
                 model.send(["t": "call.end", "id": .string(id.uuidString), "reason": "declined"])
@@ -247,6 +316,11 @@ final class CallManager: NSObject {
     }
 
     // MARK: Gateway events
+
+    /// The control session is back in the middle of a call.
+    func reconnected() {
+        for call in calls.values where !call.ended { call.session?.media.repeatRelayCandidate() }
+    }
 
     func handle(_ e: GatewayEvent) {
         switch e {
@@ -271,6 +345,10 @@ final class CallManager: NSObject {
             guard let call = calls[id] else { return }
             call.relayPeer = addr
             call.session?.media.setRelayPeer(addr)
+        case .relayStandby(let id, let addr):
+            guard let call = calls[id] else { return }
+            call.relayStandby = addr
+            call.session?.media.setRelayStandby(addr)
         case .callProgress(let id, let state):
             guard let call = calls[id], !call.startedConnecting, state == "ringing" || state == "early", let conv = conversation(id) else { return }
             call.startedConnecting = true
@@ -280,7 +358,11 @@ final class CallManager: NSObject {
             call.connectedAt = .now
             if let conv = conversation(id) { manager.reportConversationEvent(.conversationConnected(.now), for: conv) }
             refreshSummary()
-            if model.recordings.mode == .automatic { beginRecording(call) }
+            if let job = call.listensTo {
+                model.assistant.hears(job)
+            } else if model.recordings.mode == .automatic {
+                beginRecording(call)
+            }
         case .callEnded(let id, let reason, let code):
             guard let call = calls[id], !call.ended else { return }
             let r: Conversation.EndedReason
@@ -297,7 +379,7 @@ final class CallManager: NSObject {
             let outcome: RecentCall.Outcome = call.connectedAt != nil ? .answered
                 : call.outgoing ? (reason == "cancelled" ? .cancelled : .failed)
                 : (reason == "answered-elsewhere" ? .answered : .missed)
-            finish(id, outcome: outcome, code: call.connectedAt == nil && call.outgoing ? code : nil, report: false)
+            finish(id, outcome: outcome, code: call.connectedAt == nil && call.outgoing ? code : nil, report: false, refused: true)
         default:
             break
         }
@@ -310,6 +392,7 @@ final class CallManager: NSObject {
             guard let session = try? CallSession(id: call.id, params: media) else { return }
             // Strong captures: the manager lives as long as the app (AppModel.shared).
             session.media.onPathChange = { [self] _ in Task { @MainActor in self.refreshSummary() } }
+            session.media.onSilence = { [weak client = model.client] in Task { await client?.mediaIsSilent() } }
             call.session = session
             let id = call.id
             let hosts = relayOnly ? [] : host.map { [$0] } ?? model.pairing?.direct.map(\.host) ?? []
@@ -317,6 +400,8 @@ final class CallManager: NSObject {
                 Task { @MainActor in self.model.send(["t": "relay.candidate", "id": .string(id.uuidString), "addr": .string(addr)]) }
             }
             if let peer = call.relayPeer { session.media.setRelayPeer(peer) }
+            if let peer = call.relayStandby { session.media.setRelayStandby(peer) }
+            session.sparesSilence = call.listensTo != nil
             HedyLog.log("call \(call.id): media started, hosts \(hosts), relay \(media.turn != nil), audioActive \(call.audioActive)")
             if call.audioActive { try? session.startAudio() }
             refreshSummary()
@@ -325,13 +410,13 @@ final class CallManager: NSObject {
                 while !call.ended, call.session === session {
                     try? await Task.sleep(for: .seconds(2))
                     let path = session.media.pathInfo.map { "\($0.name)\($0.active ? "*" : "")" }.joined(separator: ",")
-                    HedyLog.log("call stats: sent \(session.framesSent) recv \(session.framesReceivedCount) \(session.audioDiagnostics) paths [\(path)]")
+                    HedyLog.log("call stats: sent \(session.framesSent) recv \(session.framesReceivedCount) \(session.audioDiagnostics) paths [\(path)] relay lines \(session.media.relayLines)")
                 }
             }
         }
     }
 
-    private func finish(_ id: UUID, outcome: RecentCall.Outcome, code: Int? = nil, report: Bool = true) {
+    private func finish(_ id: UUID, outcome: RecentCall.Outcome, code: Int? = nil, report: Bool = true, refused: Bool = false) {
         guard let call = calls[id], !call.ended else { return }
         call.ended = true
         if recording?.callID == id || call.recordWhenMediaStarts { stopRecording() }
@@ -341,15 +426,20 @@ final class CallManager: NSObject {
             model.send(["t": "call.stats", "id": .string(id.uuidString),
                         "rx": .number(Double(session.framesReceivedCount)), "lost": .number(Double(j.lost)),
                         "late": .number(Double(j.late)), "stretched": .number(Double(j.stretched)),
-                        "shrunk": .number(Double(j.shrunk)), "peak": .number(Double(j.peakFrames))])
+                        "shrunk": .number(Double(j.shrunk)), "peak": .number(Double(j.peakFrames)),
+                        "insound": .number(Double(j.lostInSound)), "gap": .number(Double(j.longestGap)),
+                        "skipped": .number(Double(j.skipped))])
         }
         call.session?.stop()
         call.session = nil
         let duration = call.connectedAt.map { Date().timeIntervalSince($0) } ?? 0
-        model.addRecent(RecentCall(id: id, peer: call.peer, outgoing: call.outgoing, date: call.created, duration: duration, outcome: outcome, code: code))
+        if call.listensTo == nil {
+            model.addRecent(RecentCall(id: id, peer: call.peer, outgoing: call.outgoing, date: call.created, duration: duration, outcome: outcome, code: code))
+        }
         calls.removeValue(forKey: id)
         if calls.isEmpty { muted = false }
         refreshSummary()
+        if let job = call.listensTo { model.assistant.hearsNoMore(job, refused: refused && call.connectedAt == nil) }
     }
 }
 
@@ -387,6 +477,8 @@ extension CallManager: ConversationManagerDelegate {
             for call in self.calls.values where !call.ended {
                 call.audioActive = true
                 try? call.session?.startAudio()
+                // The owner reads along on the screen: not from the earpiece. Headphones stay in use.
+                if call.listensTo != nil, audioSession.currentRoute.outputs.allSatisfy({ $0.portType == .builtInReceiver }) { self.setSpeaker(true) }
             }
         }
     }
@@ -410,7 +502,20 @@ extension CallManager: ConversationManagerDelegate {
             // to its handle rather than refusing it.
             if calls[id] == nil, let number = a.handles.first?.value, !number.isEmpty {
                 // The handle as the system keeps it (`070 1234 5678`): dial it as a number.
-                calls[id] = Call(id: id, peer: PhoneFormat.dialString(number), name: nil, outgoing: true)
+                let call = Call(id: id, peer: PhoneFormat.dialString(number), name: nil, outgoing: true)
+                if number == UserDefaults.standard.string(forKey: Self.assistantLineKey) {
+                    // Not a number to talk with: only of use while the assistant is on a call.
+                    guard let live = model.assistant.state.live, live.listen == number else { a.fail(); return }
+                    call.listensTo = live.id
+                }
+                guard !speaksForAssistant else { refusesCall = true; a.fail(); return }
+                for old in calls.values where old.listensTo != nil && !old.ended { // the gateway has one call at a time
+                    old.paused = true
+                    model.send(["t": "call.end", "id": .string(old.id.uuidString), "reason": "local"])
+                    if let conv = conversation(old.id) { manager.reportConversationEvent(.conversationEnded(.now, .remoteEnded), for: conv) }
+                    finish(old.id, outcome: .answered, report: false)
+                }
+                calls[id] = call
                 refreshSummary()
             }
             guard let call = calls[id] else { a.fail(); return }
@@ -443,6 +548,7 @@ extension CallManager: ConversationManagerDelegate {
         case let a as EndConversationAction:
             if let call = calls[id] {
                 if !call.outgoing && !call.answered { call.declined = true }
+                if let job = call.listensTo, !call.paused { model.assistant.stopsHearing(job) }
                 model.send(["t": "call.end", "id": .string(id.uuidString), "reason": call.declined ? "declined" : "local"])
                 let outcome: RecentCall.Outcome = call.connectedAt != nil ? .answered : (call.outgoing ? .cancelled : .declined)
                 finish(id, outcome: outcome)

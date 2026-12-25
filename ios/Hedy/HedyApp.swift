@@ -38,9 +38,15 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         let reply = UNTextInputNotificationAction(identifier: "reply", title: String(localized: "Reply"), options: [],
                                                   textInputButtonTitle: String(localized: "Send"), textInputPlaceholder: String(localized: "Text Message"))
         let callBack = UNNotificationAction(identifier: "call", title: String(localized: "Call Back"), options: [.foreground])
+        // Unlocked, as an answer can allow something personal to be told.
+        let answer = UNTextInputNotificationAction(identifier: "ai-reply", title: String(localized: "Answer"), options: [.authenticationRequired],
+                                                   textInputButtonTitle: String(localized: "Send"), textInputPlaceholder: String(localized: "Your answer"))
         center.setNotificationCategories([
             UNNotificationCategory(identifier: "message", actions: [reply, callBack], intentIdentifiers: []),
             UNNotificationCategory(identifier: "missed-call", actions: [callBack], intentIdentifiers: []),
+            // Neither has an action that places a call: that takes the confirmation in the app.
+            UNNotificationCategory(identifier: "AI_QUESTION", actions: [answer], intentIdentifiers: []),
+            UNNotificationCategory(identifier: "AI_RESULT", actions: [], intentIdentifiers: []),
         ])
         application.registerForRemoteNotifications()
         return true
@@ -58,12 +64,18 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
     // notification crashed the app at launch, build 5 on iOS 27.2).
     @MainActor
     func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
-        [.banner, .sound, .list]
+        let content = notification.request.content
+        if let pairing = AppModel.shared.pairing, let push = AssistantPush(userInfo: content.userInfo, pairing: pairing) {
+            return await AppModel.shared.assistant.presentation(of: push)
+        }
+        return [.banner, .sound, .list]
     }
 
     @MainActor
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
-        let peer = response.notification.request.content.userInfo["peer"] as? String ?? ""
+        let content = response.notification.request.content
+        if content.categoryIdentifier.hasPrefix("AI_") { return await assistantNotification(response) }
+        let peer = content.userInfo["peer"] as? String ?? ""
         let text = (response as? UNTextInputNotificationResponse)?.userText
         let action = response.actionIdentifier
         switch action {
@@ -73,5 +85,27 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         }
         // Give the reply a moment to leave while we are running in the background.
         if action == "reply" { try? await Task.sleep(for: .seconds(4)) }
+    }
+
+    /// Sends the answer, or opens the call.
+    @MainActor
+    private func assistantNotification(_ response: UNNotificationResponse) async {
+        let model = AppModel.shared
+        let info = response.notification.request.content.userInfo
+        let push = model.pairing.flatMap { AssistantPush(userInfo: info, pairing: $0) }
+        guard response.actionIdentifier == "ai-reply" else {
+            if response.actionIdentifier == UNNotificationDefaultActionIdentifier {
+                model.openTab = "assistant"
+                model.openJob = push?.job ?? info["job"] as? String
+            }
+            return
+        }
+        guard let text = (response as? UNTextInputNotificationResponse)?.userText.trimmingCharacters(in: .whitespacesAndNewlines),
+              !text.isEmpty else { return }
+        // Without `push` it is from a gateway the app is no longer paired with.
+        guard let push else { return await model.assistant.warnNotAnswered(info["job"] as? String) }
+        await model.assistant.answer(push, text)
+        // Ends the session that was opened for the answer.
+        if UIApplication.shared.applicationState == .background { model.enteredBackground() }
     }
 }
