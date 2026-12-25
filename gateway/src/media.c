@@ -19,6 +19,9 @@
 #define JB_WINDOW 150 /* 3 s: a shrink step needs this long with slack */
 #define APP_KEEPALIVE_MS 200 /* the app fails over after 600 ms of silence */
 #define MAX_OPUS 400
+#define APP_BITRATE 20000
+#define APP_BITRATE_LOW 10000
+#define LOW_FOR_MS 20000
 #define APP_FRAME (MEDIA_RATE / 1000 * FRAME_MS) /* timestamp units per frame (320) */
 
 struct jb_slot {
@@ -76,7 +79,7 @@ static struct {
 	int dtmf_step; /* packets sent for the current digit; <0: gap */
 	uint32_t dtmf_ts;
 	/* stats */
-	unsigned app_rx, app_tx, pbx_rx, pbx_tx, plc, fec, late, bad;
+	unsigned app_rx, app_tx, pbx_rx, pbx_tx, plc, fec, late, bad, dup;
 	unsigned stretched, shrunk, peak_wait;
 	unsigned pbx_gaps, pbx_gap_max_ms; /* pauses in the PBX's stream (DTX, announcements) */
 	/* Diagnostics: with /tmp/hedy-capture present when a call starts, the PBX's
@@ -86,6 +89,8 @@ static struct {
 	int64_t last_app; /* last authenticated packet from the app */
 	int64_t last_to_app; /* last packet of any kind sent to the app */
 	uint32_t keepalive_id;
+	int rate;
+	int64_t next_rate, low_until;
 } M;
 
 static int media_fd = -1, rtp_fd = -1;
@@ -267,8 +272,12 @@ static void media_packet(uint8_t *pkt, size_t n, const struct sockaddr *from, so
 		return;
 	uint32_t session = (uint32_t)pkt[1] << 24 | (uint32_t)pkt[2] << 16 | (uint32_t)pkt[3] << 8 | pkt[4];
 	uint32_t seq = (uint32_t)pkt[5] << 24 | (uint32_t)pkt[6] << 16 | (uint32_t)pkt[7] << 8 | pkt[8];
-	if (session != M.session || seq == 0 || !replay_check(seq)) {
+	if (session != M.session || seq == 0) {
 		M.bad++;
+		return;
+	}
+	if (!replay_check(seq)) { /* the copy that came over the other line */
+		M.dup++;
 		return;
 	}
 	media_nonce(0, seq, nonce);
@@ -575,9 +584,25 @@ static void app_keepalive(int64_t now)
 	M.last_to_app = now; /* also when the send failed: no retry storm */
 }
 
+/* The line that is left may be a slow one that the assistant needs as well. */
+static void app_bitrate(int64_t now)
+{
+	if (!M.on || now < M.next_rate)
+		return;
+	M.next_rate = now + 500;
+	if (M.app_via_turn && turn_congested())
+		M.low_until = now + LOW_FOR_MS;
+	int rate = now < M.low_until ? APP_BITRATE_LOW : APP_BITRATE;
+	if (rate != M.rate) {
+		opus_encoder_ctl(M.enc, OPUS_SET_BITRATE(rate));
+		M.rate = rate;
+	}
+}
+
 void media_tick(int64_t now)
 {
 	app_keepalive(now);
+	app_bitrate(now);
 	if (!M.on || !M.pbx_on || !M.have_pbx)
 		return;
 	if (!M.next_tick)
@@ -633,7 +658,8 @@ int media_call_start(void)
 	M.enc = opus_encoder_create(8000, 1, OPUS_APPLICATION_VOIP, &err);
 	if (!M.enc)
 		return -1;
-	opus_encoder_ctl(M.enc, OPUS_SET_BITRATE(20000));
+	opus_encoder_ctl(M.enc, OPUS_SET_BITRATE(APP_BITRATE));
+	M.rate = APP_BITRATE;
 	opus_encoder_ctl(M.enc, OPUS_SET_INBAND_FEC(1));
 	opus_encoder_ctl(M.enc, OPUS_SET_PACKET_LOSS_PERC(10));
 	opus_encoder_ctl(M.enc, OPUS_SET_COMPLEXITY(5));
@@ -671,8 +697,8 @@ void media_call_stop(void)
 {
 	turn_call_stop();
 	if (M.on)
-		logm("media stats: app rx %u tx %u, pbx rx %u tx %u, fec %u plc %u late %u bad %u, jitter buffer stretched %u shrunk %u peak %u, pbx pauses %u (longest %u ms)",
-		     M.app_rx, M.app_tx, M.pbx_rx, M.pbx_tx, M.fec, M.plc, M.late, M.bad, M.stretched, M.shrunk, M.peak_wait,
+		logm("media stats: app rx %u tx %u, pbx rx %u tx %u, fec %u plc %u late %u bad %u copies %u, jitter buffer stretched %u shrunk %u peak %u, pbx pauses %u (longest %u ms)",
+		     M.app_rx, M.app_tx, M.pbx_rx, M.pbx_tx, M.fec, M.plc, M.late, M.bad, M.dup, M.stretched, M.shrunk, M.peak_wait,
 		     M.pbx_gaps, M.pbx_gap_max_ms);
 	if (M.enc)
 		opus_encoder_destroy(M.enc);

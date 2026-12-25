@@ -118,6 +118,7 @@ int config_load(const char *path)
 		}
 		else if (!strcmp(k, "relay")) SETSTR(relay);
 		else if (!strcmp(k, "push")) SETSTR(push);
+		else if (!strcmp(k, "lines")) SETSTR(lines);
 		else if (!strcmp(k, "line_state")) SETSTR(line_state);
 		else if (!strcmp(k, "status_file")) SETSTR(status_file);
 		else if (!strcmp(k, "verbose")) SETINT(verbose, 0, 3);
@@ -447,6 +448,18 @@ struct device *device_lookup(const uint8_t id[16])
 	}
 	free(data);
 	return d;
+}
+
+/* Its record was removed by `hedy-gateway revoke` while the daemon runs. */
+bool device_revoked(const struct device *d)
+{
+	char p[512];
+	struct stat st;
+	path_join(p, sizeof p, "devices", NULL);
+	if (stat(p, &st) < 0)
+		return false;
+	path_join(p, sizeof p, "devices", d->id_hex);
+	return stat(p, &st) < 0 && errno == ENOENT;
 }
 
 struct device *device_find_hex(const char *id)

@@ -21,14 +21,20 @@
 #include <openssl/ssl.h>
 
 #define PING_MS 30000
-#define DEAD_MS 75000
+#define DEAD_MS 45000 /* a ping without an answer for this long */
+/* While an app is connected this way or a call is on */
+#define PING_BUSY_MS 3000
+#define DEAD_BUSY_MS 6000
+#define BUSY_RETRY_MS 2000 /* the longest wait before the next attempt during a call */
+#define DEAD_CHECK_MS 1500 /* when there is a reason to doubt the line */
+#define MOVE_MS 300000    /* a better line must have been so for this long */
 #define MAX_MSG (4 + 16000 + 64)
 
 enum { R_OFF, R_WAIT, R_CONNECTING, R_OPEN };
 
 struct connect_result {
 	SSL *ssl;
-	int fd;
+	int fd, line;
 	int status;      /* HTTP status, 0 = network/TLS failure */
 	uint8_t extra[4096];
 	size_t nextra;
@@ -37,7 +43,11 @@ struct connect_result {
 static struct url relay_url;
 static char gw_b64[32];
 static int state = R_OFF;
-static int64_t next_attempt, last_rx, last_ping, opened_at;
+static int64_t next_attempt, last_ping, opened_at;
+static int64_t unanswered; /* since when a ping waits for any traffic; 0: none does */
+static bool doubted;
+static bool refused; /* by the relay itself: a line that comes back changes nothing */
+static bool again;   /* a line has come back while we were connecting over another one */
 static int backoff_ms = 1000;
 static int notify[2] = { -1, -1 };
 static SSL *ssl;
@@ -50,6 +60,8 @@ static uint8_t *msg;      /* reassembled fragmented message */
 static size_t msglen;
 static int msgop;
 static bool want_write;
+static int on_line;
+static int64_t beaten_since;    /* another line is clearly better; 0: none */
 
 bool relay_connected(void)
 {
@@ -60,7 +72,7 @@ static void *connect_thread(void *arg)
 {
 	struct connect_result *r = arg;
 	r->fd = -1;
-	r->ssl = tls_open(relay_url.host, relay_url.port, 10000, &r->fd);
+	r->ssl = tls_open(relay_url.host, relay_url.port, 10000, &r->fd, &r->line);
 	if (r->ssl) {
 		uint8_t kb[16];
 		char key[32], req[1024];
@@ -127,10 +139,18 @@ static void schedule_retry(const char *why, int min_ms)
 	int64_t now = now_ms();
 	if (state == R_OPEN && now - opened_at > 60000)
 		backoff_ms = 1000;
+	int most = call.state != CALL_IDLE ? BUSY_RETRY_MS : 60000;
+	if (backoff_ms > most)
+		backoff_ms = most;
 	int wait = backoff_ms > min_ms ? backoff_ms : min_ms;
+	if (again && !refused) {
+		wait = 0;
+		backoff_ms = 1000;
+	}
+	again = false;
 	logm("relay: %s; retrying in %d s", why, wait / 1000);
 	next_attempt = now + wait;
-	backoff_ms = backoff_ms * 2 > 60000 ? 60000 : backoff_ms * 2;
+	backoff_ms = backoff_ms * 2 > most ? most : backoff_ms * 2;
 	state = R_WAIT;
 }
 
@@ -280,7 +300,8 @@ static int parse_frames(void)
 			for (uint64_t i = 0; i < len; i++)
 				pl[i] ^= p[hl - 4 + (i & 3)];
 		off += hl + (size_t)len;
-		last_rx = now_ms();
+		unanswered = 0;
+		doubted = false;
 		switch (op) {
 		case 0x0: /* continuation */
 		case 0x1:
@@ -323,7 +344,8 @@ static int parse_frames(void)
 			         (const char *)pl + 2);
 			send_frame(8, pl, len >= 2 ? 2 : 0, NULL, 0);
 			/* 4000: another gateway with our id connected; don't fight over the slot */
-			drop_connection(why, code == 4000 ? 300000 : 0);
+			refused = code == 4000;
+			drop_connection(why, refused ? 300000 : 0);
 			return -1;
 		}
 		case 0x9:
@@ -380,6 +402,7 @@ static void on_connected(int fd, short rev, void *arg)
 	if (read(notify[0], &r, sizeof r) != sizeof r)
 		return;
 	if (!r->ssl) {
+		refused = r->status >= 400 && r->status < 500;
 		if (r->status == 403)
 			drop_connection("the relay refused our gateway token (403); is another gateway using this id?", 600000);
 		else if (r->status)
@@ -393,10 +416,21 @@ static void on_connected(int fd, short rev, void *arg)
 	sfd = r->fd;
 	set_nonblock(sfd);
 	state = R_OPEN;
-	opened_at = last_rx = last_ping = now_ms();
+	opened_at = last_ping = now_ms();
+	unanswered = 0;
+	doubted = refused = again = false;
+	on_line = r->line;
+	beaten_since = 0;
 	inlen = outlen = msglen = 0;
 	loop_add(sfd, POLLIN, on_socket, NULL);
-	logm("relay: connected to %s", relay_url.host);
+	char name[64];
+	line_name(on_line, name, sizeof name);
+	logm("relay: connected to %s over %s", relay_url.host, name);
+	control_relay_restored();
+	if (state != R_OPEN) { /* that failed at once */
+		free(r);
+		return;
+	}
 	if (r->nextra && buf_add(&inbuf, &inlen, &incap, r->extra, r->nextra) == 0)
 		parse_frames();
 	free(r);
@@ -424,41 +458,91 @@ int relay_init(void)
 	return 0;
 }
 
+static void send_ping(int64_t now)
+{
+	last_ping = now;
+	if (!unanswered)
+		unanswered = now;
+	send_frame(9, (const uint8_t *)"hedy", 4, NULL, 0);
+}
+
+/* A doubt is settled quickly if there is another line to go to. */
+static int dead_after(bool busy)
+{
+	int order[MAX_LINES], n = doubted ? lines_pick(order) : 0;
+	for (int i = 0; i < n; i++)
+		if (order[i] != on_line && line_ok(order[i]))
+			return DEAD_CHECK_MS;
+	return busy ? DEAD_BUSY_MS : DEAD_MS;
+}
+
 void relay_tick(int64_t now)
 {
+	if (state == R_WAIT && !refused && call.state != CALL_IDLE && next_attempt > now + BUSY_RETRY_MS)
+		next_attempt = now; /* waiting since before the call */
 	if (state == R_WAIT && now >= next_attempt) {
 		struct connect_result *r = calloc(1, sizeof *r);
-		pthread_t t;
-		pthread_attr_t a;
-		pthread_attr_init(&a);
-		pthread_attr_setdetachstate(&a, PTHREAD_CREATE_DETACHED);
-		pthread_attr_setstacksize(&a, 128 * 1024);
-		if (!r || pthread_create(&t, &a, connect_thread, r) != 0) {
+		if (!r || !start_thread(connect_thread, r)) {
 			free(r);
 			schedule_retry("cannot start connect thread", 0);
 		} else {
 			state = R_CONNECTING;
 		}
-		pthread_attr_destroy(&a);
 		return;
 	}
 	if (state != R_OPEN)
 		return;
-	if (now - last_rx > DEAD_MS) {
+	bool busy = call.state != CALL_IDLE || control_relay_active();
+	if (unanswered && now - unanswered > dead_after(busy)) {
+		int order[MAX_LINES];
+		line_failed(on_line);
 		drop_connection("no traffic from the relay", 0);
+		if (lines_pick(order) > 1 && line_ok(order[0])) { /* it is the line, not the relay: no reason to wait */
+			next_attempt = now;
+			backoff_ms = 1000;
+		}
 		return;
 	}
-	if (now - last_ping >= PING_MS) {
-		last_ping = now;
-		send_frame(9, (const uint8_t *)"hedy", 4, NULL, 0);
+	if (busy || !line_beaten(on_line)) {
+		beaten_since = 0;
+	} else if (!beaten_since) {
+		beaten_since = now;
+	} else if (now - beaten_since > MOVE_MS) {
+		drop_connection("moving to a better line", 0);
+		return;
 	}
+	if (now - last_ping >= (busy ? PING_BUSY_MS : PING_MS))
+		send_ping(now);
+}
+
+void relay_retry(void)
+{
+	if (state == R_WAIT && !refused) {
+		next_attempt = 0;
+		backoff_ms = 1000;
+	} else if (state == R_CONNECTING) {
+		again = true;
+	}
+}
+
+void relay_check(int line)
+{
+	if (state != R_OPEN || line != on_line || doubted)
+		return;
+	doubted = true;
+	unanswered = 0;
+	send_ping(now_ms());
 }
 
 int64_t relay_next_deadline(void)
 {
 	if (state == R_WAIT)
 		return next_attempt;
-	if (state == R_OPEN)
-		return last_ping + PING_MS;
+	if (state == R_OPEN) {
+		bool busy = call.state != CALL_IDLE || control_relay_active();
+		int64_t d = last_ping + (busy ? PING_BUSY_MS : PING_MS);
+		int64_t dead = unanswered + dead_after(busy) + 1;
+		return unanswered && dead < d ? dead : d;
+	}
 	return INT64_MAX;
 }

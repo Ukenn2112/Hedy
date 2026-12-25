@@ -421,6 +421,68 @@ def main():
         print("messages survive restart: ok")
         c.close()
 
+        # The assistant (§9): the gateway passes `ai.` messages between it and the apps.
+        def pair(name):
+            return Pairing(subprocess.check_output([GW, "pair", "-c", conf, "--name", name], text=True).strip())
+        app, old, helper = Client(pairing), Client(pair("Old app")), pair("Assistant")
+        app.send({"t": "hello", "app": "test", "wants": ["calls", "ai"]})
+        assert app.wait("state")["agent"] is False
+        old.send({"t": "hello", "app": "test"})
+        old.wait("state")
+        app.send({"t": "ai.sync"})
+        app.wait("ai.offline")
+        agent = Client(helper)
+        agent.send({"t": "hello", "wants": ["agent"]})
+        assert agent.wait("state")
+        assert app.wait("state")["agent"] is True and old.wait("state")["agent"] is True
+        app.send({"t": "ai.new", "job": "j1", "request": "订位 🍣", "device": "forged"})
+        got = agent.wait("ai.new")
+        assert got["request"] == "订位 🍣" and got["device"] == pairing.device.hex(), got
+        old.send({"t": "ai.sync"})
+        other = agent.wait("ai.sync")["device"]
+        assert other == old.p.device.hex()
+        agent.send({"t": "ai.sample", "device": got["device"], "voice": "x"})
+        agent.send({"t": "ai.push", "id": "j1", "title": "店", "body": "?", "kind": "question", "question": 1})
+        agent.send({"t": "ai.push", "id": 5})
+        agent.send({"t": "ai.job", "job": "j1", "text": "x" * 15000})
+        m = app.wait("ai.sample")
+        assert "device" not in m and app.wait("ai.job")["job"] == "j1"
+        agent.send({"t": "ai.me", "device": other})
+        assert old.recv()["t"] == "ai.me"  # and not the job before it: this app did not ask for `ai`
+        # One assistant: the newest.
+        second = pair("Second assistant")
+        newer = Client(second)
+        newer.send({"t": "hello", "wants": ["agent"]})
+        newer.wait("state")
+        try:
+            while agent.recv():
+                pass
+            raise AssertionError("two assistants connected")
+        except ConnectionError:
+            pass
+        app.send({"t": "ai.sync"})
+        assert newer.wait("ai.sync")["device"] == got["device"]
+        # Revoking one ends its session at once.
+        subprocess.check_call([GW, "revoke", "-c", conf, second.device.hex()], stdout=subprocess.DEVNULL)
+        try:
+            while newer.recv():
+                pass
+            raise AssertionError("a revoked device stays connected")
+        except ConnectionError:
+            pass
+        app.send({"t": "ai.sync"})
+        app.wait("ai.offline")
+        agent = Client(helper)
+        agent.send({"t": "hello", "wants": ["agent"]})
+        while not app.wait("state")["agent"]:
+            pass
+        agent.close()
+        while app.wait("state")["agent"]:
+            pass
+        app.close()
+        old.close()
+        print("assistant messages: ok")
+
         # A pending pairing (LuCI's "Add device") is saved only when the app connects.
         def devices():
             return json.loads(subprocess.check_output([GW, "devices", "-c", conf, "--json"], text=True))

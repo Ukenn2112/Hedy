@@ -6,6 +6,7 @@
 #include <fcntl.h>
 #include <netdb.h>
 #include <stdarg.h>
+#include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -437,4 +438,16 @@ int local_ip_toward(const struct sockaddr *dst, socklen_t dlen, char *out, size_
 	}
 	close(fd);
 	return rc;
+}
+
+bool start_thread(void *(*run)(void *), void *arg)
+{
+	pthread_t t;
+	pthread_attr_t a;
+	pthread_attr_init(&a);
+	pthread_attr_setdetachstate(&a, PTHREAD_CREATE_DETACHED);
+	pthread_attr_setstacksize(&a, 128 * 1024);
+	bool ok = pthread_create(&t, &a, run, arg) == 0;
+	pthread_attr_destroy(&a);
+	return ok;
 }

@@ -30,7 +30,8 @@ struct session {
 	uint64_t rx_ctr, tx_ctr;
 	int64_t deadline;
 	int64_t last_rx;
-	bool wants_calls, wants_msgs;
+	bool wants_calls, wants_msgs, wants_ai;
+	bool agent;          /* the assistant (protocol §9), not an app */
 	bool closing;
 	bool relay;          /* virtual session over the relay WebSocket */
 	bool relay_closed;   /* the relay already knows it is gone */
@@ -39,6 +40,8 @@ struct session {
 
 static struct session sessions[MAX_SESSIONS];
 static int listen_fd = -1;
+static bool agent_changed; /* tell the apps at the next tick */
+static uint32_t cut[MAX_SESSIONS]; /* relayed apps that lost us and do not know it */
 
 static struct session *session_alloc(void);
 
@@ -47,6 +50,8 @@ static void session_close(struct session *s, const char *why)
 	if (!s->used)
 		return;
 	logm("control %s closed (%s)%s%s", s->peer, why, s->dev ? " device " : "", s->dev ? s->dev->name : "");
+	if (s->agent)
+		agent_changed = true;
 	if (s->relay) {
 		if (!s->relay_closed)
 			relay_close_conn(s->conn);
@@ -150,6 +155,50 @@ static int jint(json_object *o, const char *k)
 	return json_object_object_get_ex(o, k, &v) ? json_object_get_int(v) : 0;
 }
 
+static struct session *agent_session(void)
+{
+	for (int i = 0; i < MAX_SESSIONS; i++)
+		if (sessions[i].used && sessions[i].agent && sessions[i].state == S_READY && !sessions[i].closing)
+			return &sessions[i];
+	return NULL;
+}
+
+/* An `ai.` message: from an app to the assistant, or from it to one or all apps. */
+static void forward_ai(struct session *s, const char *t, json_object *m)
+{
+	if (!s->agent) {
+		struct session *a = agent_session();
+		if (!a) {
+			json_object *o = obj("ai.offline");
+			send_json(s, o);
+			json_object_put(o);
+			return;
+		}
+		json_object_object_add(m, "device", json_object_new_string(s->dev->id_hex));
+		send_json(a, m);
+		return;
+	}
+	if (!strcmp(t, "ai.push")) {
+		const char *id = jstr(m, "id"), *title = jstr(m, "title"), *body = jstr(m, "body"), *kind = jstr(m, "kind");
+		if (!id || !title || !body || !kind)
+			return;
+		for (int i = 0; i < MAX_DEVICES; i++)
+			/* Always, as for text messages: a suspended app can keep a socket that looks alive. */
+			if (devices[i].used && devices[i].push_alert[0])
+				push_assistant(&devices[i], id, title, body, !strcmp(kind, "question"), jint(m, "question"));
+		return;
+	}
+	char to[33] = "";
+	if (jstr(m, "device"))
+		snprintf(to, sizeof to, "%s", jstr(m, "device"));
+	json_object_object_del(m, "device");
+	for (int i = 0; i < MAX_SESSIONS; i++) {
+		struct session *a = &sessions[i];
+		if (a->used && a->state == S_READY && !a->agent && !a->closing && (to[0] ? !strcmp(a->dev->id_hex, to) : a->wants_ai))
+			send_json(a, m);
+	}
+}
+
 json_object *media_json(void)
 {
 	json_object *m = json_object_new_object();
@@ -190,6 +239,7 @@ static json_object *state_msg(void)
 	if (access[0])
 		json_object_object_add(line, "access", json_object_new_string(access));
 	json_object_object_add(o, "line", line);
+	json_object_object_add(o, "agent", json_object_new_boolean(agent_session() != NULL));
 	return o;
 }
 
@@ -237,10 +287,11 @@ static void resend_call(struct session *s)
 		send_json(s, o);
 		json_object_put(o);
 	}
-	if ((o = turn_candidate_msg())) {
-		send_json(s, o);
-		json_object_put(o);
-	}
+	for (int i = 0; i < 2; i++)
+		if ((o = turn_candidate_msg(i))) {
+			send_json(s, o);
+			json_object_put(o);
+		}
 }
 
 static void handle_message(struct session *s, json_object *m)
@@ -250,15 +301,24 @@ static void handle_message(struct session *s, json_object *m)
 	if (!t)
 		return;
 	if (!strcmp(t, "hello")) {
+		bool was_agent = s->agent;
 		s->wants_calls = s->wants_msgs = true;
+		s->wants_ai = s->agent = false;
 		if (json_object_object_get_ex(m, "wants", &v) && json_object_is_type(v, json_type_array)) {
 			s->wants_calls = s->wants_msgs = false;
 			for (size_t i = 0; i < json_object_array_length(v); i++) {
 				const char *w = json_object_get_string(json_object_array_get_idx(v, i));
 				if (w && !strcmp(w, "calls")) s->wants_calls = true;
 				if (w && !strcmp(w, "messages")) s->wants_msgs = true;
+				if (w && !strcmp(w, "ai")) s->wants_ai = true;
+				if (w && !strcmp(w, "agent")) s->agent = true;
 			}
 		}
+		for (int i = 0; s->agent && i < MAX_SESSIONS; i++)
+			if (sessions[i].used && sessions[i].agent && &sessions[i] != s)
+				sessions[i].closing = true; /* one assistant: the newest */
+		if (s->agent || was_agent)
+			agent_changed = true;
 		if (json_object_object_get_ex(m, "push", &v) && json_object_is_type(v, json_type_object)) {
 			struct device *d = s->dev;
 			const char *voip = jstr(v, "voip"), *alert = jstr(v, "alert"), *topic = jstr(v, "topic");
@@ -281,7 +341,19 @@ static void handle_message(struct session *s, json_object *m)
 		json_object *st = state_msg();
 		send_json(s, st);
 		json_object_put(st);
+		const char *to = jstr(m, "forward");
+		if (s->agent && !s->relay && to) {
+			int port = forward_open(to);
+			if (port > 0) {
+				json_object *o = obj("forward");
+				json_object_object_add(o, "port", json_object_new_int(port));
+				send_json(s, o);
+				json_object_put(o);
+			}
+		}
 		resend_call(s);
+	} else if (!strncmp(t, "ai.", 3)) {
+		forward_ai(s, t, m);
 	} else if (!strcmp(t, "ping")) {
 		json_object *o = obj("pong");
 		if (json_object_object_get_ex(m, "n", &v))
@@ -317,7 +389,7 @@ static void handle_message(struct session *s, json_object *m)
 		if (id)
 			sip_hangup(id);
 	} else if (!strcmp(t, "relay.candidate")) {
-		if (id && call.state != CALL_IDLE && !strcmp(id, call.id))
+		if (id && call.state != CALL_IDLE && !strcmp(id, call.id) && (!call.answered_by || call.answered_by == s->dev))
 			turn_set_peer(jstr(m, "addr"));
 	} else if (!strcmp(t, "call.ack")) {
 		if (id)
@@ -328,8 +400,9 @@ static void handle_message(struct session *s, json_object *m)
 			media_dtmf(digits);
 	} else if (!strcmp(t, "call.stats")) {
 		/* The app's side of a call that ended: how it sounded there. */
-		logm("app media stats: rx %d lost %d late %d, jitter buffer stretched %d shrunk %d peak %d",
-		     jint(m, "rx"), jint(m, "lost"), jint(m, "late"), jint(m, "stretched"), jint(m, "shrunk"), jint(m, "peak"));
+		logm("app media stats: rx %d lost %d (in sound %d, longest gap %d) late %d skipped %d, jitter buffer stretched %d shrunk %d peak %d",
+		     jint(m, "rx"), jint(m, "lost"), jint(m, "insound"), jint(m, "gap"), jint(m, "late"), jint(m, "skipped"),
+		     jint(m, "stretched"), jint(m, "shrunk"), jint(m, "peak"));
 	} else if (!strcmp(t, "call.hold")) {
 		/* TODO: re-INVITE with a=sendonly; for now hold is local mute on the app. */
 	} else if (!strcmp(t, "msg.send")) {
@@ -572,13 +645,42 @@ void control_relay_closed(uint32_t conn)
 		}
 }
 
+bool control_relay_active(void)
+{
+	for (int i = 0; i < MAX_SESSIONS; i++)
+		if (sessions[i].used && sessions[i].relay)
+			return true;
+	return false;
+}
+
 void control_relay_reset(void)
 {
 	for (int i = 0; i < MAX_SESSIONS; i++)
 		if (sessions[i].used && sessions[i].relay) {
 			sessions[i].relay_closed = true;
+			cut[i] = sessions[i].conn;
 			session_close(&sessions[i], "relay connection lost");
 		}
+}
+
+/* Their sockets to the relay are still open and their sessions are not: closing
+ * them makes the apps come back at once, not when they miss an answer. */
+void control_relay_restored(void)
+{
+	for (int i = 0; i < MAX_SESSIONS; i++)
+		if (cut[i]) {
+			relay_close_conn(cut[i]);
+			cut[i] = 0;
+		}
+}
+
+bool control_from_agent(const struct sockaddr *a)
+{
+	struct session *s = agent_session();
+	struct sockaddr_storage ss;
+	socklen_t len = sizeof ss;
+	return s && !s->relay && getpeername(s->fd, (struct sockaddr *)&ss, &len) == 0 &&
+	       addr_same_host((struct sockaddr *)&ss, a);
 }
 
 void control_tick(int64_t now)
@@ -593,6 +695,23 @@ void control_tick(int64_t now)
 			session_close(s, "handshake timeout");
 		else if (s->state == S_READY && now - s->last_rx > IDLE_TIMEOUT_MS)
 			session_close(s, "idle");
+	}
+	static int64_t checked;
+	if (now - checked >= 5000) {
+		checked = now;
+		for (int i = 0; i < MAX_DEVICES; i++) {
+			if (!devices[i].used || !device_revoked(&devices[i]))
+				continue;
+			logm("device %s was revoked", devices[i].name);
+			for (int k = 0; k < MAX_SESSIONS; k++)
+				if (sessions[k].used && sessions[k].dev == &devices[i])
+					session_close(&sessions[k], "revoked");
+			devices[i].used = false;
+		}
+	}
+	if (agent_changed) {
+		agent_changed = false;
+		control_state_changed();
 	}
 }
 

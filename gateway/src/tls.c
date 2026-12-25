@@ -1,10 +1,7 @@
 /* hedy-gateway: blocking TLS client helpers (used from helper threads). */
 #include "gw.h"
 
-#include <errno.h>
 #include <fcntl.h>
-#include <netdb.h>
-#include <poll.h>
 #include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -14,6 +11,8 @@
 #include <openssl/err.h>
 #include <openssl/ssl.h>
 #include <openssl/x509v3.h>
+
+#define LINE_TIMEOUT_MS 4000 /* for the handshake, while there is another line to try */
 
 static SSL_CTX *ctx;
 static pthread_once_t ctx_once = PTHREAD_ONCE_INIT;
@@ -53,58 +52,25 @@ int url_parse(const char *s, struct url *u)
 	return 0;
 }
 
-static int tcp_connect(const char *host, int port, int timeout_ms)
+void tls_recv_timeout(int fd, int64_t ms)
 {
-	struct addrinfo hints = { .ai_family = AF_UNSPEC, .ai_socktype = SOCK_STREAM }, *res, *ai;
-	char ps[8];
-	snprintf(ps, sizeof ps, "%d", port);
-	if (getaddrinfo(host, ps, &hints, &res) != 0)
-		return -1;
-	int fd = -1;
-	for (ai = res; ai; ai = ai->ai_next) {
-		fd = socket(ai->ai_family, ai->ai_socktype, 0);
-		if (fd < 0)
-			continue;
-		fcntl(fd, F_SETFD, FD_CLOEXEC);
-		int fl = fcntl(fd, F_GETFL);
-		fcntl(fd, F_SETFL, fl | O_NONBLOCK);
-		int rc = connect(fd, ai->ai_addr, ai->ai_addrlen);
-		if (rc < 0 && errno == EINPROGRESS) {
-			struct pollfd p = { .fd = fd, .events = POLLOUT };
-			int err = 0;
-			socklen_t el = sizeof err;
-			if (poll(&p, 1, timeout_ms) == 1 && getsockopt(fd, SOL_SOCKET, SO_ERROR, &err, &el) == 0 && !err)
-				rc = 0;
-		}
-		if (rc == 0) {
-			fcntl(fd, F_SETFL, fl);
-			struct timeval tv = { .tv_sec = 30 };
-			setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof tv);
-			setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof tv);
-			int one = 1;
-			setsockopt(fd, SOL_SOCKET, SO_KEEPALIVE, &one, sizeof one);
-			break;
-		}
-		close(fd);
-		fd = -1;
-	}
-	freeaddrinfo(res);
-	return fd;
+	if (ms < 1)
+		ms = 1;
+	struct timeval tv = { .tv_sec = ms / 1000, .tv_usec = (ms % 1000) * 1000 };
+	setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof tv);
 }
 
-SSL *tls_open(const char *host, int port, int timeout_ms, int *fdp)
+static SSL *handshake(const char *host, int fd, int timeout_ms)
 {
-	pthread_once(&ctx_once, ctx_init);
-	if (!ctx)
-		return NULL;
-	int fd = tcp_connect(host, port, timeout_ms);
-	if (fd < 0)
-		return NULL;
 	SSL *ssl = SSL_new(ctx);
-	if (!ssl) {
-		close(fd);
+	if (!ssl)
 		return NULL;
-	}
+	fcntl(fd, F_SETFL, fcntl(fd, F_GETFL) & ~O_NONBLOCK);
+	struct timeval tv = { .tv_sec = 30 };
+	setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof tv);
+	int one = 1;
+	setsockopt(fd, SOL_SOCKET, SO_KEEPALIVE, &one, sizeof one);
+	tls_recv_timeout(fd, timeout_ms);
 	SSL_set_tlsext_host_name(ssl, host);
 	SSL_set1_host(ssl, host);
 	SSL_set_fd(ssl, fd);
@@ -115,11 +81,32 @@ SSL *tls_open(const char *host, int port, int timeout_ms, int *fdp)
 		logm("TLS to %s failed: %s (verify %ld)", host, buf, SSL_get_verify_result(ssl));
 		ERR_clear_error();
 		SSL_free(ssl);
-		close(fd);
 		return NULL;
 	}
-	*fdp = fd;
+	tls_recv_timeout(fd, 30000);
 	return ssl;
+}
+
+/* A line may take the connection and then stay silent, so the next one gets its turn after that too. */
+SSL *tls_open(const char *host, int port, int timeout_ms, int *fdp, int *line)
+{
+	pthread_once(&ctx_once, ctx_init);
+	unsigned tried = 0;
+	int order[MAX_LINES], n = lines_pick(order);
+	while (ctx && n-- > 0) {
+		int fd = line_connect(host, port, timeout_ms, false, &tried, line);
+		if (fd < 0)
+			return NULL;
+		SSL *ssl = handshake(host, fd, n > 0 && timeout_ms > LINE_TIMEOUT_MS ? LINE_TIMEOUT_MS : timeout_ms);
+		if (ssl) {
+			*fdp = fd;
+			return ssl;
+		}
+		close(fd);
+		line_failed(*line);
+		tried |= 1u << *line;
+	}
+	return NULL;
 }
 
 void tls_close(SSL *ssl, int fd)

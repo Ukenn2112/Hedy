@@ -48,14 +48,25 @@ static bool enabled;
 
 /* ---- worker thread ---- */
 
+#define KEPT_TIMEOUT_MS 5000
+
 static SSL *ssl;
 static int sfd = -1;
+static int on_line;
 
 /* POST and read the response; returns HTTP status or 0. */
 static int http_post(const char *path, const char *body, char *resp, size_t rcap)
 {
-	if (!ssl) {
-		ssl = tls_open(relay_url.host, relay_url.port, 10000, &sfd);
+	if (ssl && !line_ok(on_line)) {
+		tls_close(ssl, sfd);
+		ssl = NULL;
+		sfd = -1;
+	}
+	bool kept = ssl != NULL; /* it may be dead without a sign: a call must not wait long for that */
+	if (kept)
+		tls_recv_timeout(sfd, KEPT_TIMEOUT_MS);
+	else {
+		ssl = tls_open(relay_url.host, relay_url.port, 10000, &sfd, &on_line);
 		if (!ssl)
 			return 0;
 	}
@@ -71,8 +82,11 @@ static int http_post(const char *path, const char *body, char *resp, size_t rcap
 	char *end = NULL;
 	while (!end && n < sizeof buf - 1) {
 		int r = SSL_read(ssl, buf + n, (int)(sizeof buf - 1 - n));
-		if (r <= 0)
+		if (r <= 0) {
+			if (kept && SSL_get_error(ssl, r) == SSL_ERROR_WANT_READ)
+				line_failed(on_line); /* timed out: retry over another one */
 			goto fail;
+		}
 		n += (size_t)r;
 		buf[n] = 0;
 		end = strstr(buf, "\r\n\r\n");
@@ -395,6 +409,33 @@ void push_missed_call(struct device *d, const char *call_id, const char *from, i
 	json_object_object_add(p, "h", json_object_new_string(h));
 	free(h);
 	enqueue(d, 1, "missed call", p, call_id);
+}
+
+/* The assistant (protocol §9) needs an answer or has finished a call. */
+void push_assistant(struct device *d, const char *id, const char *title, const char *body, bool question, int number)
+{
+	json_object *o = json_object_new_object();
+	json_object_object_add(o, "t", json_object_new_string("ai"));
+	json_object_object_add(o, "id", json_object_new_string(id));
+	json_object_object_add(o, "title", json_object_new_string(title));
+	json_object_object_add(o, "body", json_object_new_string(body));
+	json_object_object_add(o, "kind", json_object_new_string(question ? "question" : "result"));
+	if (question)
+		json_object_object_add(o, "question", json_object_new_int(number));
+	json_object_object_add(o, "time", json_object_new_int64((int64_t)time(NULL)));
+	char *h = seal_box(d, o);
+	json_object_put(o);
+	if (!h)
+		return;
+	char th[17];
+	thread_id(d, id, th);
+	json_object *p = json_object_new_object(),
+		*aps = alert("Hedy", question ? "Your assistant needs an answer" : "Your assistant has finished a call", th);
+	json_object_object_add(aps, "category", json_object_new_string(question ? "AI_QUESTION" : "AI_RESULT"));
+	json_object_object_add(p, "aps", aps);
+	json_object_object_add(p, "h", json_object_new_string(h));
+	free(h);
+	enqueue(d, 1, "assistant", p, id);
 }
 
 /* CLI: send one test alert (or a VoIP call push) and wait for the result. */

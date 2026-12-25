@@ -6,6 +6,11 @@
  * the peer's. Media packets travel unchanged (still end-to-end encrypted) as
  * ChannelData.
  *
+ * A device with several lines (lines.c) gets two allocations for a call, over the
+ * two best, and every packet goes out on both: the far end drops the second copy
+ * (replay window), so losing a line is not heard. A lost one is opened again, on
+ * another line if there is one that works.
+ *
  * Credentials come from the relay service (`POST /v1/turn/<gw>`) and are fetched
  * by a background thread well before they expire, so a call never waits on HTTPS.
  * Everything else runs on the event loop.
@@ -14,7 +19,6 @@
 
 #include <arpa/inet.h>
 #include <errno.h>
-#include <netdb.h>
 #include <poll.h>
 #include <pthread.h>
 #include <stdio.h>
@@ -27,19 +31,31 @@
 #include <openssl/ssl.h>
 
 #define STUN_MAGIC 0x2112A442u
-#define CHANNEL 0x4000
+#define CHANNEL 0x4000 /* the first; every address of the app has its own */
+#define MAX_PEERS 512
 #define LIFETIME_S 600
 #define REFRESH_MS 240000
 #define CRED_TTL_S 86400
 #define CRED_RENEW_S 7200
 /* An Allocate unanswered this long starts over on a new socket (a new source
- * port, so a new NAT mapping and path); the call has no audio until it works. */
+ * port, so a new NAT mapping and path). */
 #define ALLOC_RETRY_MS 2000
-#define ALLOC_SOCKETS 3
+#define ALLOC_SOCKETS 3      /* at once; then one every RETRY_MS while the call lasts */
+#define RETRY_MS 5000
+/* A STUN Binding goes to the server this often: a line that is gone does not say so. */
+#define CHECK_MS 1000
+#define CHECKS 8         /* answers may come this many checks late */
+#define DEAD_MS 2500      /* nothing at all comes in */
+#define DEAD_LAST_MS 6000 /* the only one that works may be slow: not given up for a stall */
+#define DEAF_MS 4500      /* sound comes in, but no answer: the way out is dead */
+#define DEAF_LAST_MS 8000
+#define BIND_TRIES 4
+#define SLOW_MS 150       /* a check takes this much longer than the quickest one: packets queue up */
 
 enum { A_USERNAME = 0x0006, A_MI = 0x0008, A_ERROR = 0x0009, A_CHANNEL = 0x000C, A_LIFETIME = 0x000D,
-       A_PEER = 0x0012, A_REALM = 0x0014, A_NONCE = 0x0015, A_RELAYED = 0x0016, A_TRANSPORT = 0x0019 };
-enum { M_ALLOCATE = 0x0003, M_REFRESH = 0x0004, M_CHANNEL_BIND = 0x0009 };
+       A_PEER = 0x0012, A_REALM = 0x0014, A_NONCE = 0x0015, A_RELAYED = 0x0016, A_TRANSPORT = 0x0019,
+       A_MAPPED = 0x0020 };
+enum { M_BINDING = 0x0001, M_ALLOCATE = 0x0003, M_REFRESH = 0x0004, M_CHANNEL_BIND = 0x0009 };
 
 /* ---- credentials (background thread) ---- */
 
@@ -96,7 +112,8 @@ static bool parse_ice(const char *body, char *host, size_t hl, int *port, char *
 static bool fetch_credentials(void)
 {
 	int fd = -1;
-	SSL *ssl = tls_open(relay_url.host, relay_url.port, 10000, &fd);
+	int line;
+	SSL *ssl = tls_open(relay_url.host, relay_url.port, 10000, &fd, &line);
 	if (!ssl)
 		return false;
 	char gw[32], head[640];
@@ -118,20 +135,18 @@ static bool fetch_credentials(void)
 			char host[128], user[256], pass[256];
 			int port;
 			if (parse_ice(body + 4, host, sizeof host, &port, user, sizeof user, pass, sizeof pass)) {
-				struct addrinfo hints = { .ai_family = AF_INET, .ai_socktype = SOCK_DGRAM }, *ai = NULL;
-				char ps[8];
-				snprintf(ps, sizeof ps, "%d", port);
-				if (getaddrinfo(host, ps, &hints, &ai) == 0 && ai) {
+				struct sockaddr_in a = { .sin_family = AF_INET, .sin_port = htons((uint16_t)port) };
+				if (line_resolve4(host, &a.sin_addr) == 0) {
 					pthread_mutex_lock(&C.mu);
 					snprintf(C.host, sizeof C.host, "%s", host);
 					C.port = port;
 					snprintf(C.user, sizeof C.user, "%s", user);
 					snprintf(C.pass, sizeof C.pass, "%s", pass);
-					memcpy(&C.addr, ai->ai_addr, sizeof C.addr);
+					C.addr = a;
 					C.expires = time(NULL) + CRED_TTL_S;
 					C.have = true;
 					pthread_mutex_unlock(&C.mu);
-					freeaddrinfo(ai);
+					lines_target(&a);
 					ok = true;
 				}
 			}
@@ -174,17 +189,20 @@ static void *cred_thread(void *arg)
 	return NULL;
 }
 
-/* ---- per-call allocation (event loop) ---- */
+/* ---- per-call allocations (event loop) ---- */
 
-static struct {
-	int fd;
-	bool on, ready, failed;
-	char user[256], realm[128], nonce[256];
+#define LEGS 2
+
+struct leg {
+	int fd;             /* -1: closed, opened again at retry_at */
+	int line;
+	bool ready;         /* allocated */
+	char realm[128], nonce[256];
 	uint8_t key[16];
-	struct sockaddr_in srv;
-	struct sockaddr_in relayed;
-	struct sockaddr_in peer;
-	bool have_peer, bound, bind_wanted, refresh_wanted;
+	struct sockaddr_in relayed, mapped;
+	uint16_t channel;   /* bound to the peer's present or previous address; 0: none */
+	uint16_t want;      /* the one for the present address */
+	bool bind_wanted, refresh_wanted;
 	/* the one outstanding request */
 	bool pending;
 	uint16_t req_type;
@@ -193,10 +211,56 @@ static struct {
 	int auth_retries;
 	int64_t next_tx;
 	int64_t next_refresh;
-	/* allocation: since when it waits for an answer, and on which socket (1..) */
-	int64_t alloc_since;
-	int sockets;
-} T = { .fd = -1 };
+	int64_t alloc_since; /* when the Allocate began to wait for an answer */
+	int64_t retry_at;
+	int sockets;         /* opened in a row without an allocation */
+	int64_t last_rx, next_check;
+	struct { uint8_t tid[12]; int64_t at; } check[CHECKS]; /* at 0: answered */
+	unsigned checks;
+	int64_t answered;    /* when the last answer came */
+	int64_t answered_at; /* and when that check had been sent */
+	int rtt, best_rtt;
+	int refusals;        /* of the channel, in a row; the next try is at bind_at */
+	int64_t bind_at;
+};
+
+static struct {
+	bool on;
+	char user[256];
+	struct sockaddr_in srv;
+	struct sockaddr_in peer;
+	bool have_peer;
+	struct sockaddr_in peers[MAX_PEERS]; /* all that the app has had in this call */
+	int npeers;
+	uint16_t channel;    /* that of the present one */
+	int64_t started;
+	int first;           /* the leg whose address the app got as the first */
+	char said[LEGS][64]; /* the candidates as last announced */
+	struct leg leg[LEGS];
+} T = { .leg = { { .fd = -1 }, { .fd = -1 } } };
+
+static const char *leg_name(const struct leg *l)
+{
+	static char name[64];
+	line_name(l->line, name, sizeof name);
+	return name;
+}
+
+static struct leg *other(const struct leg *l)
+{
+	return &T.leg[l == &T.leg[0]];
+}
+
+/* The best line that the other leg does not hold; -1: none is left. */
+static int leg_line(const struct leg *l)
+{
+	int order[MAX_LINES], n = lines_pick(order);
+	const struct leg *o = other(l);
+	for (int i = 0; i < n; i++)
+		if (o->fd < 0 || o->line != order[i])
+			return order[i];
+	return -1;
+}
 
 static uint8_t *put16(uint8_t *p, uint16_t v)
 {
@@ -240,7 +304,23 @@ static bool parse_xor_addr(const uint8_t *v, size_t len, struct sockaddr_in *a)
 	return true;
 }
 
-static void send_request(uint16_t type, bool fresh)
+static void put_header(uint8_t *pkt, uint16_t type, size_t len, const uint8_t tid[12])
+{
+	put16(pkt, type);
+	put16(pkt + 2, (uint16_t)len);
+	pkt[4] = STUN_MAGIC >> 24;
+	pkt[5] = (STUN_MAGIC >> 16) & 0xff;
+	pkt[6] = (STUN_MAGIC >> 8) & 0xff;
+	pkt[7] = STUN_MAGIC & 0xff;
+	memcpy(pkt + 8, tid, 12);
+}
+
+static void leg_tx(struct leg *l, const uint8_t *pkt, size_t n)
+{
+	sendto(l->fd, pkt, n, 0, (struct sockaddr *)&T.srv, sizeof T.srv);
+}
+
+static void send_request(struct leg *l, uint16_t type, bool fresh)
 {
 	uint8_t pkt[800], *p = pkt + 20, v[8];
 	if (type == M_ALLOCATE) {
@@ -254,80 +334,166 @@ static void send_request(uint16_t type, bool fresh)
 		p = put_attr(p, A_LIFETIME, lt, 4);
 	}
 	if (type == M_CHANNEL_BIND) {
-		uint8_t ch[4] = { CHANNEL >> 8, CHANNEL & 0xff, 0, 0 };
+		uint8_t ch[4] = { (uint8_t)(l->want >> 8), (uint8_t)l->want, 0, 0 };
 		p = put_attr(p, A_CHANNEL, ch, 4);
 		xor_addr(&T.peer, v);
 		p = put_attr(p, A_PEER, v, 8);
 	}
 	if (fresh)
-		random_bytes(T.tid, 12); /* a retransmission keeps its transaction id */
-	if (T.realm[0]) {
+		random_bytes(l->tid, 12);
+	if (l->nonce[0]) {
 		p = put_attr(p, A_USERNAME, T.user, strlen(T.user));
-		p = put_attr(p, A_REALM, T.realm, strlen(T.realm));
-		p = put_attr(p, A_NONCE, T.nonce, strlen(T.nonce));
-		size_t mlen = (size_t)(p - pkt) - 20 + 24;
-		put16(pkt, type);
-		put16(pkt + 2, (uint16_t)mlen);
-		pkt[4] = STUN_MAGIC >> 24;
-		pkt[5] = (STUN_MAGIC >> 16) & 0xff;
-		pkt[6] = (STUN_MAGIC >> 8) & 0xff;
-		pkt[7] = STUN_MAGIC & 0xff;
-		memcpy(pkt + 8, T.tid, 12);
+		p = put_attr(p, A_REALM, l->realm, strlen(l->realm));
+		p = put_attr(p, A_NONCE, l->nonce, strlen(l->nonce));
+		/* MESSAGE-INTEGRITY covers the header with the length including itself */
+		put_header(pkt, type, (size_t)(p - pkt) - 20 + 24, l->tid);
 		uint8_t mac[20];
 		unsigned ml = 0;
-		HMAC(EVP_sha1(), T.key, 16, pkt, (size_t)(p - pkt), mac, &ml);
+		HMAC(EVP_sha1(), l->key, 16, pkt, (size_t)(p - pkt), mac, &ml);
 		p = put_attr(p, A_MI, mac, 20);
 	}
-	put16(pkt, type);
-	put16(pkt + 2, (uint16_t)((p - pkt) - 20));
-	pkt[4] = STUN_MAGIC >> 24;
-	pkt[5] = (STUN_MAGIC >> 16) & 0xff;
-	pkt[6] = (STUN_MAGIC >> 8) & 0xff;
-	pkt[7] = STUN_MAGIC & 0xff;
-	memcpy(pkt + 8, T.tid, 12);
-	sendto(T.fd, pkt, (size_t)(p - pkt), 0, (struct sockaddr *)&T.srv, sizeof T.srv);
-	T.pending = true;
-	T.req_type = type;
-	T.tries++;
-	T.next_tx = now_ms() + (500 << (T.tries > 4 ? 4 : T.tries - 1));
+	put_header(pkt, type, (size_t)(p - pkt) - 20, l->tid);
+	leg_tx(l, pkt, (size_t)(p - pkt));
+	l->pending = true;
+	l->req_type = type;
+	l->tries++;
+	l->next_tx = now_ms() + (500 << (l->tries > 4 ? 4 : l->tries - 1));
 }
 
-static void start_request(uint16_t type)
+static void start_request(struct leg *l, uint16_t type)
 {
-	T.tries = 0;
-	send_request(type, true);
+	l->tries = 0;
+	send_request(l, type, true);
 }
 
-static void next_request(void)
+static void next_request(struct leg *l)
 {
-	if (T.pending || !T.ready)
+	if (l->pending || !l->ready)
 		return;
-	if (T.refresh_wanted) {
-		T.refresh_wanted = false;
-		start_request(M_REFRESH);
-	} else if (T.have_peer && (T.bind_wanted || !T.bound)) {
-		T.bind_wanted = false;
-		start_request(M_CHANNEL_BIND);
+	if (l->refresh_wanted) {
+		l->refresh_wanted = false;
+		start_request(l, M_REFRESH);
+	} else if (T.have_peer && now_ms() >= l->bind_at && (l->bind_wanted || l->channel != l->want)) {
+		l->bind_wanted = false;
+		start_request(l, M_CHANNEL_BIND);
 	}
+}
+
+/* The address the app is to send to as its first (0) and its second (1). An app
+ * that knows only the first must always have one there that works. */
+static const struct leg *candidate(int which)
+{
+	if (!T.on)
+		return NULL;
+	const struct leg *a = &T.leg[T.first], *b = other(a);
+	if (!a->ready && b->ready && (T.said[0][0] || now_ms() - T.started >= ALLOC_RETRY_MS)) {
+		T.first = !T.first;
+		a = b;
+		b = other(a);
+	}
+	const struct leg *l = which ? b : a;
+	return l->ready ? l : NULL;
+}
+
+json_object *turn_candidate_msg(int which)
+{
+	const struct leg *l = candidate(which);
+	if (!l || call.state == CALL_IDLE)
+		return NULL;
+	char s[64];
+	addr_str((const struct sockaddr *)&l->relayed, s, sizeof s);
+	json_object *o = json_object_new_object();
+	json_object_object_add(o, "t", json_object_new_string(!which ? "relay.candidate" : "relay.standby"));
+	json_object_object_add(o, "id", json_object_new_string(call.id));
+	json_object_object_add(o, "addr", json_object_new_string(s));
+	return o;
 }
 
 static void announce(void)
 {
-	json_object *o = turn_candidate_msg();
-	if (o)
+	for (int i = 0; i < LEGS; i++) {
+		const struct leg *l = candidate(i);
+		char s[64] = "";
+		if (l)
+			addr_str((const struct sockaddr *)&l->relayed, s, sizeof s);
+		if (!l || !strcmp(s, T.said[i]))
+			continue;
+		json_object *o = turn_candidate_msg(i);
+		if (!o)
+			continue;
+		snprintf(T.said[i], sizeof T.said[i], "%s", s);
 		control_broadcast(o, true);
+	}
 }
 
-static void on_response(const uint8_t *pkt, size_t n)
+static void on_turn(int fd, short rev, void *arg);
+
+static void leg_close(struct leg *l, int64_t retry_at)
 {
-	if (n < 20 || memcmp(pkt + 8, T.tid, 12) || !T.pending)
+	if (l->fd >= 0) {
+		loop_del(l->fd);
+		close(l->fd);
+	}
+	int sockets = l->sockets;
+	memset(l, 0, sizeof *l);
+	l->fd = -1;
+	l->sockets = sockets;
+	l->retry_at = retry_at;
+}
+
+/* A new socket with a fresh Allocate on it. */
+static void leg_open(struct leg *l)
+{
+	int64_t now = now_ms();
+	leg_close(l, now + RETRY_MS);
+	int line = leg_line(l);
+	if (line < 0)
+		return;
+	l->sockets++;
+	int fd = socket(AF_INET, SOCK_DGRAM, 0);
+	if (fd < 0 || line_bind(line, fd) < 0) {
+		if (fd >= 0)
+			close(fd);
+		return;
+	}
+	l->fd = fd;
+	l->line = line;
+	l->want = T.channel;
+	set_nonblock(fd);
+	loop_add(fd, POLLIN, on_turn, l);
+	l->alloc_since = l->last_rx = now;
+	start_request(l, M_ALLOCATE);
+}
+
+/* The line of a working allocation is gone, or the allocation is. */
+static void leg_lost(struct leg *l, const char *why)
+{
+	logm("turn: %s: %s; opening it again", leg_name(l), why);
+	line_failed(l->line);
+	relay_check(l->line);
+	l->sockets = 0;
+	leg_open(l);
+	announce();
+}
+
+static void on_response(struct leg *l, const uint8_t *pkt, size_t n)
+{
+	if (n < 20)
 		return;
 	uint16_t type = (uint16_t)(pkt[0] << 8 | pkt[1]);
 	uint16_t method = type & 0x3EEF, cls = type & 0x0110;
-	if (method != T.req_type)
+	bool check = false;
+	int64_t sent = 0;
+	for (int i = 0; method == M_BINDING && i < CHECKS; i++)
+		if (l->check[i].at && !memcmp(pkt + 8, l->check[i].tid, 12)) {
+			check = true;
+			sent = l->check[i].at;
+			l->check[i].at = 0;
+		}
+	if (!check && (!l->pending || memcmp(pkt + 8, l->tid, 12) || method != l->req_type))
 		return;
-	const uint8_t *realm = NULL, *nonce = NULL, *relayed = NULL;
-	size_t realm_l = 0, nonce_l = 0, relayed_l = 0;
+	const uint8_t *realm = NULL, *nonce = NULL, *relayed = NULL, *mapped = NULL;
+	size_t realm_l = 0, nonce_l = 0, relayed_l = 0, mapped_l = 0;
 	int code = 0;
 	for (size_t i = 20; i + 4 <= n;) {
 		uint16_t at = (uint16_t)(pkt[i] << 8 | pkt[i + 1]), al = (uint16_t)(pkt[i + 2] << 8 | pkt[i + 3]);
@@ -340,65 +506,97 @@ static void on_response(const uint8_t *pkt, size_t n)
 			nonce = v, nonce_l = al;
 		else if (at == A_RELAYED)
 			relayed = v, relayed_l = al;
+		else if (at == A_MAPPED)
+			mapped = v, mapped_l = al;
 		else if (at == A_ERROR && al >= 4)
 			code = v[2] * 100 + v[3];
 		i += 4 + al + ((4 - al % 4) % 4);
 	}
-	T.pending = false;
-	T.alloc_since = now_ms(); /* the server answers: give the next step its own time */
+	if (check) {
+		/* The allocation belongs to the address we had; after a redial of the line it is void. */
+		struct sockaddr_in m;
+		l->answered = now_ms();
+		if (sent >= l->answered_at) {
+			l->answered_at = sent;
+			l->rtt = (int)(l->answered - sent);
+			if (!l->best_rtt || l->rtt < l->best_rtt)
+				l->best_rtt = l->rtt ? l->rtt : 1;
+		}
+		if (cls == 0x0100 && l->ready && mapped && parse_xor_addr(mapped, mapped_l, &m)) {
+			if (l->mapped.sin_port && (m.sin_addr.s_addr != l->mapped.sin_addr.s_addr || m.sin_port != l->mapped.sin_port))
+				leg_lost(l, "our address has changed");
+			else
+				l->mapped = m;
+		}
+		return;
+	}
+	l->pending = false;
+	l->alloc_since = now_ms(); /* the server answers: give the next step its own time */
 	if (cls == 0x0100)
-		T.auth_retries = 0;
+		l->auth_retries = 0;
 	if (cls == 0x0110) {
-		if ((code == 401 || code == 438) && nonce && nonce_l < sizeof T.nonce && T.auth_retries++ < 3) {
-			if (realm && realm_l < sizeof T.realm) {
-				memcpy(T.realm, realm, realm_l);
-				T.realm[realm_l] = 0;
+		if ((code == 401 || code == 438) && nonce && nonce_l < sizeof l->nonce && l->auth_retries++ < 3) {
+			if (realm && realm_l < sizeof l->realm) {
+				memcpy(l->realm, realm, realm_l);
+				l->realm[realm_l] = 0;
 			}
-			memcpy(T.nonce, nonce, nonce_l);
-			T.nonce[nonce_l] = 0;
+			memcpy(l->nonce, nonce, nonce_l);
+			l->nonce[nonce_l] = 0;
 			char pass[256];
 			pthread_mutex_lock(&C.mu);
 			snprintf(pass, sizeof pass, "%s", C.pass);
 			pthread_mutex_unlock(&C.mu);
 			char k[700];
-			int kl = snprintf(k, sizeof k, "%s:%s:%s", T.user, T.realm, pass);
+			int kl = snprintf(k, sizeof k, "%s:%s:%s", T.user, l->realm, pass);
 			unsigned dl = 0;
-			EVP_Digest(k, (size_t)kl, T.key, &dl, EVP_md5(), NULL);
+			EVP_Digest(k, (size_t)kl, l->key, &dl, EVP_md5(), NULL);
 			memset(k, 0, sizeof k);
 			memset(pass, 0, sizeof pass);
-			start_request(method);
+			start_request(l, method);
 			return;
 		}
-		logm("turn: request 0x%03x failed (%d)", method, code);
-		if (method == M_ALLOCATE)
-			T.failed = true;
+		logm("turn: %s: request 0x%03x failed (%d)", leg_name(l), method, code);
+		if (method == M_CHANNEL_BIND && code != 437 && ++l->refusals < BIND_TRIES) { /* the allocation itself is fine */
+			l->bind_at = now_ms() + 1000 * l->refusals;
+			l->bind_wanted = true;
+			next_request(l);
+			return;
+		}
+		leg_close(l, now_ms() + RETRY_MS * (l->sockets < 6 ? l->sockets + 1 : 6));
+		announce();
 		return;
 	}
 	if (cls != 0x0100)
 		return;
-	if (method == M_ALLOCATE && relayed && parse_xor_addr(relayed, relayed_l, &T.relayed)) {
-		T.ready = true;
-		T.next_refresh = now_ms() + REFRESH_MS;
+	if (method == M_ALLOCATE && relayed && parse_xor_addr(relayed, relayed_l, &l->relayed)) {
+		l->ready = true;
+		l->sockets = 0;
+		l->next_refresh = now_ms() + REFRESH_MS;
+		l->next_check = now_ms() + CHECK_MS;
+		l->answered = now_ms();
+		if (mapped)
+			parse_xor_addr(mapped, mapped_l, &l->mapped);
 		char s[64];
-		addr_str((struct sockaddr *)&T.relayed, s, sizeof s);
-		logm("turn: relayed address %s", s);
+		addr_str((struct sockaddr *)&l->relayed, s, sizeof s);
+		logm("turn: %s: relayed address %s", leg_name(l), s);
 		announce();
 	} else if (method == M_CHANNEL_BIND) {
-		if (!T.bound) {
+		if (l->channel != l->want) {
 			char s[64];
 			addr_str((struct sockaddr *)&T.peer, s, sizeof s);
-			logm("turn: channel bound to the app's relay %s", s);
+			logm("turn: %s: channel bound to the app's relay %s", leg_name(l), s);
 		}
-		T.bound = true;
+		l->channel = l->want;
+		l->refusals = 0;
 	}
-	next_request();
+	next_request(l);
 }
 
 static void on_turn(int fd, short rev, void *arg)
 {
 	(void)rev;
-	(void)arg;
-	for (int burst = 0; burst < 32; burst++) {
+	struct leg *l = arg;
+	for (int burst = 0; burst < 32 && l->fd == fd; burst++) {
 		uint8_t pkt[1600];
 		struct sockaddr_in from;
 		socklen_t fl = sizeof from;
@@ -407,12 +605,13 @@ static void on_turn(int fd, short rev, void *arg)
 			return;
 		if (from.sin_addr.s_addr != T.srv.sin_addr.s_addr || from.sin_port != T.srv.sin_port)
 			continue;
-		if (pkt[0] >= 0x40 && pkt[0] <= 0x7F) {
-			uint16_t ch = (uint16_t)(pkt[0] << 8 | pkt[1]), len = (uint16_t)(pkt[2] << 8 | pkt[3]);
-			if (ch == CHANNEL && 4 + (size_t)len <= (size_t)n)
+		l->last_rx = now_ms();
+		if (pkt[0] >= 0x40 && pkt[0] <= 0x4F) {
+			size_t len = (size_t)(pkt[2] << 8 | pkt[3]);
+			if (4 + len <= (size_t)n)
 				media_from_turn(pkt + 4, len);
 		} else if (pkt[0] < 2) {
-			on_response(pkt, (size_t)n);
+			on_response(l, pkt, (size_t)n);
 		}
 	}
 }
@@ -447,26 +646,6 @@ bool turn_credentials(char *host, size_t hl, int *port, char *user, size_t ul, c
 	return ok;
 }
 
-/* (Re)opens the allocation socket and sends a fresh Allocate on it. */
-static bool alloc_on_new_socket(void)
-{
-	if (T.fd >= 0) {
-		loop_del(T.fd);
-		close(T.fd);
-	}
-	T.fd = socket(AF_INET, SOCK_DGRAM, 0);
-	if (T.fd < 0) {
-		logm("turn: socket: %s", strerror(errno));
-		return false;
-	}
-	set_nonblock(T.fd);
-	loop_add(T.fd, POLLIN, on_turn, NULL);
-	T.sockets++;
-	T.alloc_since = now_ms();
-	start_request(M_ALLOCATE);
-	return true;
-}
-
 void turn_call_start(void)
 {
 	turn_call_stop();
@@ -482,23 +661,25 @@ void turn_call_start(void)
 		return;
 	}
 	T.on = true;
-	if (!alloc_on_new_socket())
-		T.on = false;
+	T.first = 0;
+	T.started = now_ms();
+	T.channel = CHANNEL;
+	for (int i = 0; i < LEGS; i++)
+		leg_open(&T.leg[i]);
 }
 
 void turn_call_stop(void)
 {
-	if (T.fd >= 0) {
-		if (T.ready) {
-			T.on = false;
-			start_request(M_REFRESH); /* lifetime 0: release the allocation */
-		}
-		loop_del(T.fd);
-		close(T.fd);
+	T.on = false;
+	for (int i = 0; i < LEGS; i++) {
+		struct leg *l = &T.leg[i];
+		if (l->fd >= 0 && l->ready)
+			start_request(l, M_REFRESH); /* lifetime 0: release the allocation */
+		leg_close(l, 0);
 	}
-	memset(T.key, 0, sizeof T.key);
 	memset(&T, 0, sizeof T);
-	T.fd = -1;
+	for (int i = 0; i < LEGS; i++)
+		T.leg[i].fd = -1;
 }
 
 void turn_set_peer(const char *addr)
@@ -513,86 +694,142 @@ void turn_set_peer(const char *addr)
 	a.sin_port = htons((uint16_t)port);
 	if (T.have_peer && T.peer.sin_addr.s_addr == a.sin_addr.s_addr && T.peer.sin_port == a.sin_port)
 		return;
+	/* A channel and its peer stay together for as long as the allocation lives:
+	 * a new address needs a new one, and an old address its own again. Until it
+	 * is bound the previous one is used. */
+	int i = 0;
+	while (i < T.npeers && (T.peers[i].sin_addr.s_addr != a.sin_addr.s_addr || T.peers[i].sin_port != a.sin_port))
+		i++;
+	if (i == MAX_PEERS)
+		return;
+	if (i == T.npeers)
+		T.peers[T.npeers++] = a;
+	T.channel = (uint16_t)(CHANNEL + i);
 	T.peer = a;
 	T.have_peer = true;
-	T.bound = false;
-	next_request();
+	for (i = 0; i < LEGS; i++) {
+		struct leg *l = &T.leg[i];
+		l->want = T.channel;
+		l->refusals = 0;
+		l->bind_at = 0;
+		if (l->pending && l->req_type == M_CHANNEL_BIND)
+			l->pending = false; /* for the old address */
+		next_request(l);
+	}
 }
 
-json_object *turn_candidate_msg(void)
+/* Do our packets queue up on every line that carries the call? */
+bool turn_congested(void)
 {
-	if (!T.ready || call.state == CALL_IDLE)
-		return NULL;
-	char s[64];
-	addr_str((struct sockaddr *)&T.relayed, s, sizeof s);
-	json_object *o = json_object_new_object();
-	json_object_object_add(o, "t", json_object_new_string("relay.candidate"));
-	json_object_object_add(o, "id", json_object_new_string(call.id));
-	json_object_object_add(o, "addr", json_object_new_string(s));
-	return o;
-}
-
-bool turn_ready(void)
-{
-	return T.ready && T.bound;
+	int64_t now = now_ms();
+	bool any = false;
+	for (int i = 0; T.on && i < LEGS; i++) {
+		const struct leg *l = &T.leg[i];
+		if (!l->channel)
+			continue;
+		any = true;
+		/* one check without an answer may just be lost, two in a row are late */
+		bool late = now - l->answered > 2 * CHECK_MS + l->best_rtt + SLOW_MS;
+		if (!late && l->rtt < l->best_rtt + SLOW_MS)
+			return false;
+	}
+	return any;
 }
 
 void turn_send(const uint8_t *data, size_t len)
 {
-	if (!T.ready || !T.bound || len > 1400)
+	if (len > 1400)
 		return;
 	uint8_t pkt[1404];
-	put16(pkt, CHANNEL);
-	put16(pkt + 2, (uint16_t)len);
 	memcpy(pkt + 4, data, len);
-	sendto(T.fd, pkt, len + 4, 0, (struct sockaddr *)&T.srv, sizeof T.srv);
+	put16(pkt + 2, (uint16_t)len);
+	for (int i = 0; i < LEGS; i++) {
+		struct leg *l = &T.leg[i];
+		if (!l->ready || !l->channel)
+			continue;
+		put16(pkt, l->channel);
+		leg_tx(l, pkt, len + 4);
+	}
+}
+
+static void leg_tick(struct leg *l, int64_t now)
+{
+	if (l->fd < 0) {
+		if (now >= l->retry_at)
+			leg_open(l);
+		return;
+	}
+	if (!l->ready) {
+		if (now - l->alloc_since >= ALLOC_RETRY_MS) {
+			line_failed(l->line);
+			if (l->sockets <= ALLOC_SOCKETS)
+				logm("turn: %s: no answer to allocate in %d ms", leg_name(l), ALLOC_RETRY_MS);
+			if (l->sockets < ALLOC_SOCKETS)
+				leg_open(l);
+			else
+				leg_close(l, now + RETRY_MS);
+			return;
+		}
+	} else {
+		bool spare = other(l)->channel;
+		if (now - l->last_rx > (spare ? DEAD_MS : DEAD_LAST_MS)) {
+			leg_lost(l, "nothing heard any more");
+			return;
+		}
+		if (now - l->answered > (spare ? DEAF_MS : DEAF_LAST_MS)) {
+			leg_lost(l, "nobody hears us any more");
+			return;
+		}
+		if (l->bind_at && now >= l->bind_at) {
+			l->bind_at = 0;
+			next_request(l);
+		}
+		if (now >= l->next_check) {
+			uint8_t pkt[20];
+			l->next_check = now + CHECK_MS;
+			unsigned c = l->checks++ % CHECKS;
+			l->check[c].at = now;
+			random_bytes(l->check[c].tid, 12);
+			put_header(pkt, M_BINDING, 0, l->check[c].tid);
+			leg_tx(l, pkt, sizeof pkt);
+		}
+	}
+	if (l->pending && now >= l->next_tx) {
+		if (l->tries >= 6) {
+			leg_lost(l, "no answer to a request");
+			return;
+		}
+		send_request(l, l->req_type, false);
+	}
+	if (l->ready && now >= l->next_refresh) {
+		l->next_refresh = now + REFRESH_MS;
+		l->refresh_wanted = true;
+		l->bind_wanted = l->channel != 0;
+		next_request(l);
+	}
 }
 
 void turn_tick(int64_t now)
 {
 	if (!T.on)
 		return;
-	if (!T.ready && !T.failed && T.pending && T.req_type == M_ALLOCATE && now - T.alloc_since >= ALLOC_RETRY_MS) {
-		if (T.sockets < ALLOC_SOCKETS) {
-			logm("turn: no answer to allocate in %d ms; retrying on a new socket (%d/%d)", ALLOC_RETRY_MS,
-			     T.sockets + 1, ALLOC_SOCKETS);
-			if (!alloc_on_new_socket()) {
-				T.pending = false;
-				T.failed = true;
-			}
-		} else {
-			logm("turn: no answer to allocate on %d sockets; this call has no relay path", ALLOC_SOCKETS);
-			T.pending = false;
-			T.failed = true;
-		}
-		return;
-	}
-	if (T.pending && now >= T.next_tx) {
-		if (T.tries >= 6) {
-			logm("turn: no answer to request 0x%03x", T.req_type);
-			T.pending = false;
-			if (!T.ready)
-				T.failed = true;
-		} else {
-			send_request(T.req_type, false);
-		}
-	}
-	if (T.ready && now >= T.next_refresh) {
-		T.next_refresh = now + REFRESH_MS;
-		T.refresh_wanted = true;
-		T.bind_wanted = T.bound;
-		next_request();
-	}
+	for (int i = 0; i < LEGS; i++)
+		leg_tick(&T.leg[i], now);
+	announce(); /* the other line's address may be due for want of the first */
 }
 
 int64_t turn_next_deadline(void)
 {
 	if (!T.on)
 		return INT64_MAX;
-	int64_t d = T.ready ? T.next_refresh : INT64_MAX;
-	if (T.pending && T.next_tx < d)
-		d = T.next_tx;
-	if (!T.ready && !T.failed && T.pending && T.req_type == M_ALLOCATE && T.alloc_since + ALLOC_RETRY_MS < d)
-		d = T.alloc_since + ALLOC_RETRY_MS;
+	int64_t d = now_ms() + CHECK_MS;
+	for (int i = 0; i < LEGS; i++) {
+		const struct leg *l = &T.leg[i];
+		int64_t at[3] = { l->fd < 0 ? l->retry_at : INT64_MAX, l->pending ? l->next_tx : INT64_MAX,
+		                  l->fd < 0 ? INT64_MAX : l->ready ? l->next_check : l->alloc_since + ALLOC_RETRY_MS };
+		for (int k = 0; k < 3; k++)
+			if (at[k] < d)
+				d = at[k];
+	}
 	return d;
 }

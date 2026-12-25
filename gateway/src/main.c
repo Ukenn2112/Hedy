@@ -85,6 +85,8 @@ static void write_status(bool running, int64_t started)
 	bool turn = running && turn_credentials(th, sizeof th, &tport, tu, sizeof tu, tp, sizeof tp);
 	memset(tp, 0, sizeof tp);
 	json_object_object_add(o, "turn_ready", json_object_new_boolean(turn));
+	if (running)
+		json_object_object_add(o, "lines", lines_json());
 	json_object_object_add(o, "in_call", json_object_new_boolean(running && media_last_app() != 0));
 	json_object *online = json_object_new_array();
 	for (int i = 0; running && i < MAX_DEVICES; i++)
@@ -117,6 +119,7 @@ static int run(void)
 		return 1;
 	int nd = devices_load();
 	int nm = messages_load();
+	lines_init();
 	if (sip_init() < 0 || media_init() < 0 || control_init() < 0 || push_init() < 0 || relay_init() < 0 ||
 	    turn_init() < 0)
 		return 1;
@@ -131,7 +134,9 @@ static int run(void)
 	while (!stopping) {
 		int64_t now = now_ms();
 		int64_t d = now + 1000;
-		int64_t s = sip_next_deadline(), m = media_next_deadline(), rl = relay_next_deadline(), tn = turn_next_deadline();
+		int64_t s = sip_next_deadline(), m = media_next_deadline(), rl = relay_next_deadline(), tn = turn_next_deadline(), ln = lines_next_deadline();
+		if (ln < d)
+			d = ln;
 		if (tn < d)
 			d = tn;
 		if (s < d)
@@ -170,6 +175,7 @@ static int run(void)
 		control_tick(now);
 		relay_tick(now);
 		turn_tick(now);
+		lines_tick(now);
 		if (now >= next_line) {
 			next_line = now + 5000;
 			uint32_t h = line_hash();

@@ -14,9 +14,30 @@ speaks the Hedy protocol (`../docs/protocol.md`) to the iPhone app:
   for calls, alerts for SMS and missed calls, end-to-end encrypted) go through
   the relay to APNs
 
-One binary, ~375 KB stripped on armv7 (libopus linked statically), about 5 MB
+One binary, ~430 KB stripped on armv7 (libopus linked statically), about 5 MB
 RSS with the relay (two threads: event loop, push worker; the relay connect
 runs in a short-lived helper thread). Single active call.
+
+## Two lines
+
+A device with more than one internet line (fibre and cellular, two providers, …)
+needs no configuration. The gateway takes every interface that has a default
+route in any routing table for a line, follows changes of the routes, and tests
+each line by itself, by asking the relay's TURN server (every second during a
+call, every 20 s otherwise). A line that does not answer three times is not used until
+it answers again. No line is “the main one”: the best by measurement is used.
+
+* Call media over the relay goes over two lines at once, so that one can die
+  without a gap in the sound.
+* The relay connection, pushes and TURN credentials use a line that works, and
+  change over by themselves. If the system's DNS does not answer, the gateway
+  asks public servers over each line.
+* The assistant's computer gets a way to its model through the gateway, for the
+  time that its own connection is down (`docs/protocol.md` §9.1).
+
+VPN tunnels are left out, because they run over one of the lines; name them in
+`lines=` if you want them. With one line all of this does nothing. The lines and
+their state are in the status file (`"lines"`), and changes are in the log.
 
 ## Build
 
@@ -71,6 +92,7 @@ code and do not log it. `-vv` logs full control frames, including media keys.
 | `direct` | – | control addresses (`host:port`) put into pairing URIs, in order, followed by the automatic one (the `control_listen` address if it names one, else the address toward the PBX, else the `br-lan` address; with the control port); repeat for several (VPN, DNS name), up to 8. An empty `direct=` line leaves the automatic address out |
 | `relay` | – | relay service URL (`https://…`): WebSocket control channel, push and TURN credentials; also put into pairing URIs. The bearer token is generated into `state_dir/relay.token` |
 | `push` | the `relay` | push service URL, when the relay cannot push to the app (a self-hosted relay; see `docs/self-hosting.md`), or `off`: no pushes (no calls or messages while the app is closed). The relay token authenticates there too |
+| `lines` | automatic | the internet lines to use, as interface names or own IPv4 addresses, separated by spaces or commas. Only needed to leave a line out or to add a tunnel; see “Two lines” |
 | `line_state` | – | optional `key=value` file with `registered`, `number`, `access` (written by your router's own scripts) |
 | `status_file` | `/tmp/hedy-gateway.json` | runtime status for UIs (LuCI); empty disables |
 | `verbose` | `0` | `1` like `-v`, `2` like `-vv` (logs keys) |
@@ -184,6 +206,7 @@ In a LuCI feed or the SDK, the directory builds as the package
     make test
     python tests/test_vectors.py          # vectors checked with the `cryptography` package
     python tests/test_local.py            # fake PBX: register, SMS both ways, calls both ways, DTMF, cancel, reconnect, restart
+    python tests/test_turn.py [HEDY-CLI]  # a fake TURN server: each line dies during a call, both die, the app's address changes; with the app's own code if given hedy-cli
     python tests/test_device.py URI_FILE 600 [--message EXT]    # real PBX: an echo extension (default 600)
     python tests/test_relay.py URI_FILE [--relay URL] [--fake-push]   # control session through the relay
 

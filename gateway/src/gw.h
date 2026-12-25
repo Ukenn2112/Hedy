@@ -17,6 +17,7 @@
 #define MAX_SESSIONS 16
 #define MAX_DEVICES 32
 #define MAX_MESSAGES 2000
+#define MAX_LINES 4
 
 #define MEDIA_RATE 16000   /* app side timestamp rate */
 #define FRAME_MS 20
@@ -45,6 +46,7 @@ struct config {
 	bool direct_explicit;
 	char relay[256];
 	char push[256]; /* push service; defaults to the relay */
+	char lines[160];        /* only these interfaces (or own IPv4 addresses) are lines; "": all with a default route */
 	char line_state[256];
 	char status_file[256];  /* runtime status for UIs (JSON); "" disables */   /* optional key=value file: registered, number, access */
 	int verbose;
@@ -72,6 +74,7 @@ bool addr_equal(const struct sockaddr *a, const struct sockaddr *b);
 void uuid_v4(char out[37]);
 void url_encode(const char *in, char *out, size_t n);
 int set_nonblock(int fd);
+bool start_thread(void *(*run)(void *), void *arg); /* detached, small stack */
 int open_listen_tcp(const char *spec, int defport);
 int open_udp(const char *host, int port);
 int local_ip_toward(const struct sockaddr *dst, socklen_t dlen, char *out, size_t n);
@@ -138,6 +141,7 @@ struct device *device_create(const char *name, bool pending);
 int device_pending_load(const uint8_t id[16], struct device *d);
 struct device *device_confirm(struct device *pending);
 int device_revoke(const char *id_hex);
+bool device_revoked(const struct device *d);
 int messages_load(void);
 uint64_t message_add(const char *from, const char *body, int64_t t);
 json_object *message_json(uint64_t seq);  /* NULL if gone */
@@ -203,14 +207,32 @@ int media_rtp_port(void);
 int64_t media_last_app(void);           /* 0 when no call */
 void media_from_turn(const uint8_t *pkt, size_t n);
 
+/* ---- lines.c: the ways out to the internet; a line is a number below MAX_LINES ---- */
+void lines_init(void);
+void lines_tick(int64_t now);
+int64_t lines_next_deadline(void);
+void lines_target(const struct sockaddr_in *a); /* the STUN server that they are tested with */
+int lines_pick(int out[MAX_LINES]);             /* all there are, the best first; how many */
+bool line_ok(int line);
+bool line_beaten(int line);
+void line_failed(int line);
+int line_bind(int line, int fd);
+void line_name(int line, char *out, size_t n);
+json_object *lines_json(void);
+int line_resolve4(const char *host, struct in_addr *out);
+int line_connect(const char *host, int port, int timeout_ms, bool public_only, unsigned *tried, int *line);
+
+/* ---- forward.c ---- */
+int forward_open(const char *target); /* for the assistant; the port to connect to, or -1 */
+
 /* ---- turn.c ---- */
 int turn_init(void);
 bool turn_credentials(char *host, size_t hl, int *port, char *user, size_t ul, char *pass, size_t pl);
 void turn_call_start(void);
 void turn_call_stop(void);
 void turn_set_peer(const char *addr);
-json_object *turn_candidate_msg(void);  /* NULL until allocated */
-bool turn_ready(void);
+json_object *turn_candidate_msg(int which); /* 0: relay.candidate, 1: relay.standby; NULL until allocated */
+bool turn_congested(void);
 void turn_send(const uint8_t *data, size_t len);
 void turn_tick(int64_t now);
 int64_t turn_next_deadline(void);
@@ -221,6 +243,9 @@ int media_selftest(void);
 void control_relay_frame(uint32_t conn, const uint8_t *frame, size_t n);
 void control_relay_closed(uint32_t conn);
 void control_relay_reset(void);
+void control_relay_restored(void);
+bool control_from_agent(const struct sockaddr *a); /* the assistant's session comes from this host */
+bool control_relay_active(void); /* an app is connected over the relay */
 
 /* ---- TLS helpers (tls.c) ---- */
 typedef struct ssl_st SSL;
@@ -230,7 +255,8 @@ struct url {
 	char path[128]; /* base path without trailing slash, may be empty */
 };
 int url_parse(const char *s, struct url *u);
-SSL *tls_open(const char *host, int port, int timeout_ms, int *fd);
+void tls_recv_timeout(int fd, int64_t ms);
+SSL *tls_open(const char *host, int port, int timeout_ms, int *fd, int *line); /* over whichever line works */
 void tls_close(SSL *ssl, int fd);
 int tls_write_all(SSL *ssl, const void *buf, size_t n);
 char *relay_token(void); /* state_dir/relay.token, created on first use */
@@ -242,12 +268,15 @@ int64_t relay_next_deadline(void);
 int relay_send(uint32_t conn, const uint8_t *frame, size_t n);
 void relay_close_conn(uint32_t conn);
 bool relay_connected(void);
+void relay_retry(void);        /* a line has come back */
+void relay_check(int line); /* it went quiet elsewhere: is this connection dead too? */
 
 /* ---- push (push.c) ---- */
 int push_init(void);
 void push_incoming_call(struct device *d, const char *call_id, const char *from, const char *name);
 void push_incoming_message(struct device *d, uint64_t seq, const char *from, const char *body, int64_t t);
 void push_missed_call(struct device *d, const char *call_id, const char *from, int64_t t);
+void push_assistant(struct device *d, const char *id, const char *title, const char *body, bool question, int number);
 int push_test(struct device *d, bool voip);
 
 /* ---- codec helpers (media.c) ---- */
