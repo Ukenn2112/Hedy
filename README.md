@@ -43,6 +43,7 @@ Solid lines: at home or over a VPN. Dotted lines: anywhere else.
 | `gateway/` | `hedy-gateway` (C): SIP user agent toward the PBX, Opus ⇄ PCMU media bridge, control server, push and TURN client. Builds for the host and for OpenWrt |
 | `ios/` | The iPhone app (SwiftUI, LiveCommunicationKit, PushKit), its notification service extension, and `HedyKit` (shared protocol code plus the `hedy-cli` Mac test tool) |
 | `worker/` | `hedy-relay` (Cloudflare Worker + Durable Object) |
+| `agent/` | `hedy-agent` (Python): an optional assistant that places calls for you with a realtime voice model, from the app or a terminal |
 
 Nothing here is specific to one router: any PBX that accepts a SIP account works.
 

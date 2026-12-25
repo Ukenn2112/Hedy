@@ -1,0 +1,25 @@
+[project]
+name = "hedy-agent"
+version = "0.1.0"
+description = "Places phone calls for you with a realtime voice model, over any SIP account"
+requires-python = ">=3.12"
+dependencies = ["openai[realtime]>=3.74", "prompt-toolkit>=3.0", "cryptography>=46"]
+
+[project.scripts]
+hedy-agent = "hedy_agent.cli:main"
+
+[dependency-groups]
+dev = ["pytest>=8", "pytest-asyncio>=0.24"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["hedy_agent"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+testpaths = ["tests"]
+pythonpath = ["tests"]
