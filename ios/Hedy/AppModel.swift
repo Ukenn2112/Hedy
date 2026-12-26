@@ -202,7 +202,7 @@ final class AppModel {
         // may already be the next one (or nil), and the old one would keep
         // reconnecting with a pairing the gateway no longer knows.
         let old = client
-        Task { await old?.stop() }
+        Task { await old?.retire() }
         client = nil
         eventsTask?.cancel()
         PairingStore.delete()
@@ -239,7 +239,7 @@ final class AppModel {
         // may already be the next one (or nil), and the old one would keep
         // reconnecting with a pairing the gateway no longer knows.
         let old = client
-        Task { await old?.stop() }
+        Task { await old?.retire() }
         eventsTask?.cancel()
         let c = GatewayClient(pairing: pairing, hello: helloMessage)
         client = c
@@ -294,9 +294,20 @@ final class AppModel {
     /// The app went to the background while it was connecting, or was woken up
     /// there: nothing else ends that session. Leaves time for what it is for.
     private func disconnectSoon() {
-        guard disconnecting == nil else { return }
+        if disconnecting == nil { disconnect(after: 20) }
+    }
+
+    /// The last call is over. In the background nothing else ends the session, and
+    /// iOS suspends the app soon now; the end of the call still has to go out.
+    func callsEnded() {
+        guard UIApplication.shared.applicationState == .background else { return }
+        disconnecting?.cancel()
+        disconnect(after: 2)
+    }
+
+    private func disconnect(after seconds: Double) {
         disconnecting = Task {
-            try? await Task.sleep(for: .seconds(20))
+            guard (try? await Task.sleep(for: .seconds(seconds))) != nil else { return }
             disconnecting = nil
             if UIApplication.shared.applicationState == .background { enteredBackground() }
         }
@@ -356,6 +367,7 @@ final class AppModel {
     }
 
     func sendMessage(to peer: String, body: String) {
+        guard peer.isPhoneNumber else { return }
         let id = UUID()
         messages.append(StoredMessage(id: id.uuidString, peer: peer, body: body, date: .now, outgoing: true, status: .sending, read: true))
         saveMessages()

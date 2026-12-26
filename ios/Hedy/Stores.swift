@@ -70,11 +70,10 @@ extension String {
         return out
     }
 
-    /// Identity of a number for grouping: the last nine digits, so the national
-    /// (`090…`) and international (`+8190…`) forms of one number agree, as in
-    /// `ContactNames`. Short codes compare whole.
-    var peerKey: String {
-        let digits = filter(\.isNumber)
-        return digits.count > 9 ? String(digits.suffix(9)) : String(digits)
-    }
+    /// Identity of the other end for grouping (`PeerID.key`).
+    var peerKey: String { PeerID(self).key }
+
+    /// Whether the other end can be called and written to: not a sender's name
+    /// (`LINE`), nor a caller without a number.
+    var isPhoneNumber: Bool { PeerID(self).isNumber }
 }

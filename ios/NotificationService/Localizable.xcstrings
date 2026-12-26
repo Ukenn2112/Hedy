@@ -81,6 +81,22 @@
         }
       }
     },
+    "No Caller ID": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "非通知"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未显示来电"
+          }
+        }
+      }
+    },
     "Nobody spoke": {
       "localizations": {
         "ja": {

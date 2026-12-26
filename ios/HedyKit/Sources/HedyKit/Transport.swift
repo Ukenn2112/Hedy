@@ -15,25 +15,59 @@ public protocol FrameTransport: AnyObject, Sendable {
 }
 
 /// Waits for `operation`, failing with `TransportError.timeout` after `seconds`.
-/// The group ends only when the operation has ended as well, and waiting for a
-/// connection is not something that a cancelled task gives up: `stop` has to make
-/// it end (by closing the connection). It is not called after a success.
+/// It returns then even if the operation goes on: not everything that waits for a
+/// connection can be made to end, and one wait without an end would keep the app
+/// from ever connecting again. `stop` is there to end it (by closing the
+/// connection); it is not called after a success.
 func withTimeout<T: Sendable>(_ seconds: Double, stop: @escaping @Sendable () -> Void, _ operation: @escaping @Sendable () async throws -> T) async throws -> T {
-    let once = Once()
-    return try await withThrowingTaskGroup(of: T.self) { group in
-        group.addTask { try await operation() }
-        group.addTask {
-            do { try await Task.sleep(for: .seconds(seconds)) } catch {
-                once.run(stop)
-                throw error
-            }
-            once.run(stop)
-            throw TransportError.timeout
+    let first = First<T>()
+    let work = Task {
+        do { first.set(.success(try await operation())) } catch {
+            if first.set(.failure(error)) { stop() }
         }
-        defer { group.cancelAll() }
-        let value = try await group.next()!
-        once.run {}
-        return value
+    }
+    let clock = Task {
+        try await Task.sleep(for: .seconds(seconds))
+        if first.set(.failure(TransportError.timeout)) {
+            stop()
+            work.cancel()
+        }
+    }
+    defer { clock.cancel() }
+    return try await withTaskCancellationHandler { try await first.value() } onCancel: {
+        if first.set(.failure(CancellationError())) {
+            stop()
+            work.cancel()
+        }
+    }
+}
+
+/// The first result that is set, for the one who waits for it.
+final class First<T: Sendable>: @unchecked Sendable {
+    private let lock = NSLock()
+    private var result: Result<T, Error>?
+    private var waiting: CheckedContinuation<T, Error>?
+
+    /// Whether this was the first.
+    @discardableResult func set(_ r: Result<T, Error>) -> Bool {
+        let (isFirst, w): (Bool, CheckedContinuation<T, Error>?) = lock.withLock {
+            guard result == nil else { return (false, nil) }
+            result = r
+            defer { waiting = nil }
+            return (true, waiting)
+        }
+        w?.resume(with: r)
+        return isFirst
+    }
+
+    func value() async throws -> T {
+        try await withCheckedThrowingContinuation { c in
+            let r: Result<T, Error>? = lock.withLock {
+                if result == nil { waiting = c }
+                return result
+            }
+            if let r { c.resume(with: r) }
+        }
     }
 }
 
@@ -154,21 +188,41 @@ public final class WebSocketFrameTransport: FrameTransport, @unchecked Sendable 
     }
 
     public static func connect(relay: URL, gatewayID: Data, timeout: Double = 8) async throws -> WebSocketFrameTransport {
+        try await connect(to: url(relay: relay, gatewayID: gatewayID), timeout: timeout)
+    }
+
+    static func connect(to url: URL, timeout: Double) async throws -> WebSocketFrameTransport {
         let config = URLSessionConfiguration.ephemeral
         config.timeoutIntervalForRequest = timeout
         config.networkServiceType = .responsiveData
-        let session = URLSession(configuration: config)
-        let task = session.webSocketTask(with: url(relay: relay, gatewayID: gatewayID))
+        let opening = Opening()
+        let session = URLSession(configuration: config, delegate: opening, delegateQueue: nil)
+        let task = session.webSocketTask(with: url)
         task.maximumMessageSize = 70_000
-        task.resume()
         let t = WebSocketFrameTransport(task: task, session: session, label: "relay")
-        // The relay sends nothing before our first frame; a ping proves the upgrade worked.
         try await withTimeout(timeout, stop: { t.close() }) {
-            try await withCheckedThrowingContinuation { (cont: CheckedContinuation<Void, Error>) in
-                task.sendPing { e in if let e { cont.resume(throwing: TransportError.connectFailed("\(e)")) } else { cont.resume() } }
-            }
+            task.resume()
+            try await opening.done.value()
         }
         return t
+    }
+
+    /// Not a ping: its handler is never called when the relay closes the
+    /// connection before the answer.
+    private final class Opening: NSObject, URLSessionWebSocketDelegate {
+        let done = First<Void>()
+
+        func urlSession(_ session: URLSession, webSocketTask: URLSessionWebSocketTask, didOpenWithProtocol protocol: String?) {
+            done.set(.success(()))
+        }
+
+        func urlSession(_ session: URLSession, webSocketTask: URLSessionWebSocketTask, didCloseWith closeCode: URLSessionWebSocketTask.CloseCode, reason: Data?) {
+            done.set(.failure(TransportError.closed))
+        }
+
+        func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+            done.set(.failure(error.map { TransportError.connectFailed("\($0)") } ?? TransportError.closed))
+        }
     }
 
     public func send(_ frame: Data) async throws {

@@ -15,7 +15,8 @@ struct RecentsView: View {
     private var recorded: Set<UUID> { Set(model.recordings.all.compactMap(\.recentID)) }
 
     /// Consecutive calls with the same number and the same missed state fold
-    /// into one row, as in the Phone app.
+    /// into one row, as in the Phone app. Calls without a number stay apart:
+    /// nothing says that they are from the same person.
     private func groups(recorded: Set<UUID>) -> [RecentGroup] {
         let items = switch filter {
         case .all: model.recents
@@ -24,7 +25,7 @@ struct RecentsView: View {
         }
         var out: [RecentGroup] = []
         for call in items {
-            if let last = out.last, last.latest.peer.peerKey == call.peer.peerKey,
+            if let last = out.last, last.latest.peer.peerKey == call.peer.peerKey, PeerID(call.peer) != .withheld,
                (last.latest.outcome == .missed) == (call.outcome == .missed) {
                 out[out.count - 1].calls.append(call)
             } else {
@@ -46,10 +47,12 @@ struct RecentsView: View {
                     .listRowInsets(EdgeInsets(top: 0, leading: Theme.margin, bottom: 0, trailing: Theme.margin))
                     .listRowSeparator(group.id == groups.first?.id ? .hidden : .automatic, edges: .top)
                     .contextMenu {
-                        Button("Call", systemImage: "phone") { model.dial(group.latest.peer) }
-                        Button("Send Message", systemImage: "message") { model.openThread = group.latest.peer }
-                        Button("Copy Number", systemImage: "doc.on.doc") { UIPasteboard.general.string = group.latest.peer }
-                        Divider()
+                        if group.latest.peer.isPhoneNumber {
+                            Button("Call", systemImage: "phone") { model.dial(group.latest.peer) }
+                            Button("Send Message", systemImage: "message") { model.openThread = group.latest.peer }
+                            Button("Copy Number", systemImage: "doc.on.doc") { UIPasteboard.general.string = group.latest.peer }
+                            Divider()
+                        }
                         Button("Delete", systemImage: "trash", role: .destructive) {
                             withAnimation(Motion.settle) { delete(group.ids) }
                         }
@@ -237,18 +240,26 @@ private struct RecentRow: View {
             }
             .buttonStyle(.plain)
 
-            // A glass circle, as the system draws a round symbol button.
-            Button { model.dial(call.peer) } label: {
-                Image(systemName: "phone.fill")
-                    .font(.system(size: 15, weight: .medium))
-                    .frame(width: 22, height: 22)
+            if call.peer.isPhoneNumber {
+                // A glass circle, as the system draws a round symbol button.
+                Button { model.dial(call.peer) } label: {
+                    Image(systemName: "phone.fill")
+                        .font(.system(size: 15, weight: .medium))
+                        .frame(width: 22, height: 22)
+                }
+                .buttonStyle(.glass)
+                .buttonBorderShape(.circle)
+                .tint(.primary)
+                .frame(minWidth: 44, minHeight: 44, alignment: .trailing)
+                .accessibilityLabel(Text("Call \(name)"))
+                .alignmentGuide(.listRowSeparatorTrailing) { $0[.trailing] }
+            } else {
+                // Nobody to call back; the dates stay in one column.
+                Color.clear
+                    .frame(width: 44, height: 44)
+                    .alignmentGuide(.listRowSeparatorTrailing) { $0[.trailing] }
+                    .accessibilityHidden(true)
             }
-            .buttonStyle(.glass)
-            .buttonBorderShape(.circle)
-            .tint(.primary)
-            .frame(minWidth: 44, minHeight: 44, alignment: .trailing)
-            .accessibilityLabel(Text("Call \(name)"))
-            .alignmentGuide(.listRowSeparatorTrailing) { $0[.trailing] }
         }
     }
 }

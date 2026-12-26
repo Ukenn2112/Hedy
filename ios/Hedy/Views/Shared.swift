@@ -28,12 +28,18 @@ extension Text {
 // MARK: - Phone numbers and dates
 
 enum PhoneFormat {
-    /// The contact's name when known, else the number as the line reports it.
+    /// The contact's name when known, else the number as the line reports it;
+    /// "No Caller ID" for a caller without one.
     @MainActor
-    static func display(_ number: String) -> String {
-        guard !number.isEmpty else { return String(localized: "Unknown") }
+    static func display(_ peer: String) -> String {
         _ = AppModel.shared.contactsRevision // re-render when the address book changes
-        return ContactNames.shared.name(for: number) ?? formatted(number)
+        return ContactNames.shared.name(for: peer) ?? formatted(peer)
+    }
+
+    /// As `display`, for who sent a message.
+    @MainActor
+    static func sender(_ peer: String) -> String {
+        PeerID(peer) == .withheld ? String(localized: "Unknown") : display(peer)
     }
 
     /// Country code of the line ("81"): from its number, remembered for when
@@ -47,9 +53,14 @@ enum PhoneFormat {
     /// The number as the country of the line writes it: national and grouped
     /// by the numbering plan at home (`070 1234 5678`, `03 1234 5678`), with
     /// the country code abroad (`(+1) 212 555 0100`), short codes as they are.
+    /// A sender's name is shown as it is; there is always something to show.
     @MainActor
     static func formatted(_ raw: String) -> String {
-        PhoneNumber(raw, home: home).display(home: home)
+        switch PeerID(raw) {
+        case .number: PhoneNumber(raw, home: home).display(home: home)
+        case .name(let name): name
+        case .withheld: String(localized: "No Caller ID")
+        }
     }
 
     /// What to dial: national at home, `+` and the country code abroad.
@@ -139,6 +150,7 @@ struct Avatar: View {
     }
 
     private var initials: String? {
+        if case .name(let sender) = PeerID(peer) { return sender.first.map { String($0).uppercased() } }
         guard let name = ContactNames.shared.name(for: peer) else { return nil }
         let parts = name.split(separator: " ")
         if parts.count >= 2, let a = parts.first?.first, let b = parts.last?.first, a.isLetter, b.isLetter, a.isASCII {

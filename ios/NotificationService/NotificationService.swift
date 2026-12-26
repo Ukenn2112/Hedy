@@ -19,20 +19,27 @@ final class NotificationService: UNNotificationServiceExtension {
         let from = j["from"]?.string ?? ""
         // Shown as the Phone app writes it (`070 1234 5678` at home); kept as sent for matching.
         let home = PhoneNumber.home(line: nil)
-        let shown = PhoneNumber(from, home: home).display(home: home)
-        c.threadIdentifier = from.isEmpty ? "unknown" : from
+        let peer = PeerID(from)
+        let shown = switch peer {
+        case .number: ContactNames.shared.name(for: from) ?? PhoneNumber(from, home: home).display(home: home)
+        case .name(let name): name
+        case .withheld: j["t"]?.string == "msg" ? String(localized: "Unknown") : String(localized: "No Caller ID")
+        }
+        c.threadIdentifier = peer == .withheld ? "unknown" : from
         switch j["t"]?.string {
         case "msg":
-            c.title = from.isEmpty ? String(localized: "Unknown") : ContactNames.shared.name(for: from) ?? shown
+            c.title = shown
             c.body = j["body"]?.string ?? ""
-            c.categoryIdentifier = "message"
+            if peer.isNumber { c.categoryIdentifier = "message" } // else nobody to answer or call
             c.userInfo["peer"] = from
             if let styled = Self.communication(c, from: from, shown: shown) { result = styled }
         case "missed":
             c.title = String(localized: "Missed call")
-            c.body = from.isEmpty ? String(localized: "Unknown") : ContactNames.shared.name(for: from) ?? shown
-            c.categoryIdentifier = "missed-call"
-            c.userInfo["peer"] = from
+            c.body = shown
+            if peer.isNumber {
+                c.categoryIdentifier = "missed-call"
+                c.userInfo["peer"] = from
+            }
         default:
             break
         }
@@ -51,11 +58,10 @@ final class NotificationService: UNNotificationServiceExtension {
     /// photo, grouped as a conversation (needs the Communication Notifications
     /// entitlement on the app).
     private static func communication(_ c: UNNotificationContent, from: String, shown: String) -> UNNotificationContent? {
-        guard !from.isEmpty else { return nil }
-        let name = ContactNames.shared.name(for: from)
+        guard PeerID(from) != .withheld else { return nil }
         let image = ContactNames.shared.thumbnail(for: from).map { INImage(imageData: $0) }
-        let sender = INPerson(personHandle: INPersonHandle(value: from, type: .phoneNumber), nameComponents: nil,
-                              displayName: name ?? shown, image: image,
+        let sender = INPerson(personHandle: INPersonHandle(value: from, type: PeerID(from).isNumber ? .phoneNumber : .unknown), nameComponents: nil,
+                              displayName: shown, image: image,
                               contactIdentifier: ContactNames.shared.identifier(for: from), customIdentifier: from)
         let intent = INSendMessageIntent(recipients: nil, outgoingMessageType: .outgoingMessageText, content: c.body,
                                          speakableGroupName: nil, conversationIdentifier: from, serviceName: nil,

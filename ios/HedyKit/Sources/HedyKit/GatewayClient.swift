@@ -76,6 +76,8 @@ public actor GatewayClient {
     private var lastRx = Date.distantPast
     /// Bumped to cut the reconnect backoff short (network change).
     private var kicks = 0
+    private var stops = 0
+    private var retired = false
 
     static let pingEvery: Double = 10
     /// Counted, not timed: the app may be suspended between a ping and its answer.
@@ -107,16 +109,35 @@ public actor GatewayClient {
 
     /// Starts connecting (and reconnecting) in the background.
     public func start() {
+        guard !retired else { return }
         watchNetwork()
         guard runner == nil else {
             // Already running: repeat the current state for a caller that reset its UI.
-            if channel != nil, let via { continuation.yield(.connected(via: via)) }
+            // Not connected: try now instead of after the pause.
+            guard let current = channel, let via else {
+                kicks += 1
+                return
+            }
+            continuation.yield(.connected(via: via))
+            // It may have died while the app was suspended.
+            if racing == 0 {
+                rerace?.cancel()
+                rerace = Task { if !(await answers(current, within: 1.5)) { await moveIfBetter(from: current) } }
+            }
             return
         }
         runner = Task { await self.loop() }
     }
 
+    /// Stops for good: this pairing or this client is not used any more. (After
+    /// `stop()` a `connectOnce` that is on still connects: something waits for it.)
+    public func retire() {
+        retired = true
+        stop()
+    }
+
     public func stop() {
+        stops += 1
         runner?.cancel()
         runner = nil
         rerace?.cancel()
@@ -133,12 +154,13 @@ public actor GatewayClient {
     /// Connects once, returning when the session is ready (or throwing).
     public func connectOnce(timeout: Double = 8) async throws {
         if channel != nil { return }
+        guard !retired else { throw TransportError.closed }
         let (ch, label, host) = try await Self.race(pairing: pairing, timeout: timeout, avoiding: watcher?.toAvoid)
         if channel != nil {
             ch.close() // the background loop connected meanwhile
             return
         }
-        try await adopt(ch, label: label, host: host)
+        try await adopt(ch, label: label, host: host, evenIfStopped: true)
         watchNetwork()
         if runner == nil { runner = Task { await self.loop() } }
     }
@@ -173,8 +195,16 @@ public actor GatewayClient {
     }
 
     /// Makes `ch` the session: says hello, closes the one it replaces.
-    private func adopt(_ ch: ControlChannel, label: String, host: String?) async throws {
-        try await ch.send(hello)
+    /// From the hello on, the gateway has closed the one before.
+    private func adopt(_ ch: ControlChannel, label: String, host: String?, evenIfStopped: Bool = false) async throws {
+        let before = stops
+        do {
+            if !retired { try await ch.send(hello) }
+            if retired || (stops != before && !evenIfStopped) { throw TransportError.closed }
+        } catch {
+            ch.close()
+            throw error
+        }
         let old = channel
         channel = ch
         via = label
@@ -224,7 +254,7 @@ public actor GatewayClient {
         let sent = Date()
         try? await ch.send(["t": "ping", "n": 0])
         while Date().timeIntervalSince(sent) < seconds {
-            if channel !== ch { return false }
+            if channel !== ch || Task.isCancelled { return false }
             if lastRx > sent { return true }
             try? await Task.sleep(for: .milliseconds(100))
         }
@@ -234,10 +264,12 @@ public actor GatewayClient {
     private func loop() async {
         var delay = 1.0
         while !Task.isCancelled {
+            let k = kicks // one during the attempt counts as well: it was made on the old network
             if channel == nil {
                 do {
                     let (ch, label, host) = try await Self.race(pairing: pairing, timeout: 8, avoiding: watcher?.toAvoid)
-                    if channel != nil {
+                    // Stopped meanwhile, or connected by someone else.
+                    if Task.isCancelled || channel != nil {
                         ch.close()
                     } else {
                         try await adopt(ch, label: label, host: host)
@@ -245,13 +277,13 @@ public actor GatewayClient {
                     delay = 1
                     continue
                 } catch {
-                    if channel == nil { continuation.yield(.disconnected("\(error)")) }
+                    if channel == nil, !Task.isCancelled { continuation.yield(.disconnected("\(error)")) }
                 }
-                await wait(delay)
-                delay = min(delay * 2, 30)
+                await wait(delay, since: k)
+                delay = min(delay * 2, 10) // only runs while the app is in use or in a call
             } else {
                 delay = 1
-                await wait(1)
+                await wait(1, since: k)
                 await retryDirectIfDue()
             }
         }
@@ -276,8 +308,7 @@ public actor GatewayClient {
     }
 
     /// Sleeps up to `seconds`, waking early on a network change.
-    private func wait(_ seconds: Double) async {
-        let k = kicks
+    private func wait(_ seconds: Double, since k: Int) async {
         let end = Date().addingTimeInterval(seconds)
         while Date() < end, kicks == k, !Task.isCancelled {
             try? await Task.sleep(for: .milliseconds(200))
@@ -391,7 +422,6 @@ public actor GatewayClient {
     /// Happy-eyeballs over the direct addresses (and the relay, 300 ms later). Returns
     /// as soon as one handshake completes; later winners are closed.
     static func race(pairing: Pairing, timeout: Double, directOnly: Bool = false, avoiding: NWInterface.InterfaceType? = nil) async throws -> (ControlChannel, String, String?) {
-        typealias Attempt = @Sendable () async throws -> (ControlChannel, String, String?)
         var attempts: [Attempt] = []
         for (i, target) in pairing.direct.enumerated() {
             attempts.append {
@@ -419,9 +449,21 @@ public actor GatewayClient {
                 }
             }
         }
+        return try await first(of: attempts, within: timeout + 6)
+    }
+
+    typealias Way = (ControlChannel, String, String?)
+    typealias Attempt = @Sendable () async throws -> Way
+
+    /// The attempts have their own time limits; `limit` is for one that does not keep to them.
+    static func first(of attempts: [Attempt], within limit: Double) async throws -> Way {
         guard !attempts.isEmpty else { throw TransportError.connectFailed("no address") }
         return try await withCheckedThrowingContinuation { cont in
             let race = Race(count: attempts.count, cont)
+            Task {
+                try? await Task.sleep(for: .seconds(limit))
+                race.end(TransportError.timeout)
+            }
             for a in attempts {
                 Task {
                     do {
@@ -458,6 +500,17 @@ private final class Race: @unchecked Sendable {
         }
         c?.resume(returning: v)
         return c != nil
+    }
+
+    /// Whatever is still on is too late.
+    func end(_ e: Error) {
+        let c: CheckedContinuation<Value, Error>? = lock.withLock {
+            guard !done else { return nil }
+            done = true
+            defer { cont = nil }
+            return cont
+        }
+        c?.resume(throwing: e)
     }
 
     func fail(_ e: Error) {

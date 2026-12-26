@@ -32,14 +32,14 @@ struct ConversationView: View {
                     let joinedAbove = !newSection && prev.map { Self.joined($0, m) } ?? false
                     let joinedBelow = next.map { Self.joined(m, $0) } ?? false
                     // The last outgoing message reports a failure in the status line.
+                    // Nothing can be sent to a sender's name.
+                    let again: (() -> Void)? = peer.isPhoneNumber ? { retry(m) } : nil
                     Bubble(message: m, joinedAbove: joinedAbove, joinedBelow: joinedBelow,
-                           marksFailure: i != lastOutgoing) {
-                        retry(m)
-                    }
+                           marksFailure: i != lastOutgoing, retry: again)
                     .padding(.top, i == 0 || newSection ? 0 : (joinedAbove ? 2 : 10))
                     .transition(bubbleTransition(outgoing: m.outgoing))
                     if i == lastOutgoing {
-                        DeliveryStatus(message: m) { retry(m) }
+                        DeliveryStatus(message: m, retry: again)
                             .transition(.opacity)
                     }
                 }
@@ -59,13 +59,25 @@ struct ConversationView: View {
                 ConversationHeader(peer: peer)
             }
             .sharedBackgroundVisibility(.hidden)
-            ToolbarItem(placement: .topBarTrailing) {
-                Button("Call", systemImage: "phone.fill") { model.dial(peer) }
+            if peer.isPhoneNumber {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Call", systemImage: "phone.fill") { model.dial(peer) }
+                }
             }
         }
         .toolbar(.hidden, for: .tabBar)
         .safeAreaBar(edge: .bottom) {
-            Composer(draft: $draft) { send($0) }
+            if peer.isPhoneNumber {
+                Composer(draft: $draft) { send($0) }
+            } else {
+                Text("You can't reply to this sender.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: .infinity, minHeight: Theme.navRow)
+                    .padding(.horizontal, Theme.margin)
+                    .padding(.vertical, 8)
+            }
         }
         .onAppear { model.markRead(peer: peer) }
         .onChange(of: items.count) { model.markRead(peer: peer) }
@@ -109,18 +121,23 @@ private struct ConversationHeader: View {
     let peer: String
     @State private var showsNumber = false
 
+    /// Something else to show than the name: the number of a contact.
+    private var hasNumber: Bool { ContactNames.shared.name(for: peer) != nil }
+
     var body: some View {
         // A plain view with a tap gesture rather than a Button or Menu: those get
         // the bar's glass platter around the whole avatar.
         VStack(spacing: 4) {
             Avatar(peer: peer, size: 44)
             HStack(spacing: 3) {
-                Text(showsNumber ? PhoneFormat.formatted(peer) : PhoneFormat.display(peer))
+                Text(showsNumber && hasNumber ? PhoneFormat.formatted(peer) : PhoneFormat.sender(peer))
                     .lineLimit(1)
                     .contentTransition(.opacity)
-                Image(systemName: "chevron.forward")
-                    .font(.system(size: 9, weight: .bold))
-                    .foregroundStyle(.secondary)
+                if peer.isPhoneNumber {
+                    Image(systemName: "chevron.forward")
+                        .font(.system(size: 9, weight: .bold))
+                        .foregroundStyle(.secondary)
+                }
             }
             .font(.footnote.weight(.semibold))
             .padding(.horizontal, 10)
@@ -132,8 +149,8 @@ private struct ConversationHeader: View {
         // The avatar sits in the bar's 44 pt row; the capsule hangs below it.
         .offset(y: 13)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text(PhoneFormat.display(peer)))
-        .accessibilityValue(Text(PhoneFormat.formatted(peer)))
+        .accessibilityLabel(Text(PhoneFormat.sender(peer)))
+        .accessibilityValue(hasNumber ? Text(PhoneFormat.formatted(peer)) : Text(verbatim: ""))
         .accessibilityAddTraits(.isHeader)
     }
 }
@@ -177,7 +194,7 @@ private struct Bubble: View {
     let joinedAbove: Bool
     let joinedBelow: Bool
     let marksFailure: Bool
-    let retry: () -> Void
+    let retry: (() -> Void)?
 
     private var outgoing: Bool { message.outgoing }
     private var failed: Bool { message.status == .failed }
@@ -194,7 +211,7 @@ private struct Bubble: View {
                 .contentShape(.contextMenuPreview, shape)
                 .contextMenu {
                     Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = message.body }
-                    if failed {
+                    if failed, let retry {
                         Button("Try Again", systemImage: "arrow.clockwise", action: retry)
                     }
                 }
@@ -203,7 +220,7 @@ private struct Bubble: View {
                     (w - 2 * Theme.margin) * 0.72
                 }
                 .fixedSize(horizontal: false, vertical: true)
-            if failed && marksFailure {
+            if failed && marksFailure, let retry {
                 RetryButton(retry: retry)
                     .accessibilityHint(Text(message.error ?? String(localized: "Not Delivered")))
                     .transition(.scale.combined(with: .opacity))
@@ -252,7 +269,7 @@ private struct RetryButton: View {
 /// in red with a way to send it again. A change of state cross-fades.
 private struct DeliveryStatus: View {
     let message: StoredMessage
-    let retry: () -> Void
+    let retry: (() -> Void)?
     @State private var failedOnce = false
 
     var body: some View {
@@ -268,10 +285,12 @@ private struct DeliveryStatus: View {
                         .foregroundStyle(.red)
                         .symbolEffect(.bounce, value: failedOnce)
                         .onAppear { failedOnce = true }
-                    Text(verbatim: "·").foregroundStyle(.secondary).accessibilityHidden(true)
-                    Button("Try Again", action: retry)
-                        .buttonStyle(.borderless)
-                        .tint(.primary)
+                    if let retry {
+                        Text(verbatim: "·").foregroundStyle(.secondary).accessibilityHidden(true)
+                        Button("Try Again", action: retry)
+                            .buttonStyle(.borderless)
+                            .tint(.primary)
+                    }
                 }
                 .transition(.blurReplace)
             default:

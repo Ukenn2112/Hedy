@@ -2526,6 +2526,22 @@
         }
       }
     },
+    "No Caller ID": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "非通知"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未显示来电"
+          }
+        }
+      }
+    },
     "No Messages": {
       "localizations": {
         "ja": {
@@ -5460,6 +5476,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "现在可以使用此号码拨打电话和收发短信。"
+          }
+        }
+      }
+    },
+    "You can't reply to this sender.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "この送信者には返信できません。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法回复此发件人。"
           }
         }
       }

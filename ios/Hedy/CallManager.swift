@@ -295,9 +295,12 @@ final class CallManager: NSObject {
         calls[id] = Call(id: id, peer: from, name: name, outgoing: false)
         calls[id]?.handsOver = job?.id
         refreshSummary()
-        let shown = from.isEmpty ? String(localized: "Unknown") : PhoneFormat.systemHandle(from)
-        let display = ContactNames.shared.name(for: from) ?? name ?? shown
-        let handle = Handle(type: from.isEmpty ? .generic : .phoneNumber, value: shown, displayName: display)
+        // The system lists the call too: without a number under the same words as here.
+        let shown = from.isPhoneNumber ? PhoneFormat.systemHandle(from) : PhoneFormat.formatted(from)
+        // A PBX may write "Anonymous" for the name as well.
+        let called = name.flatMap { PeerID($0) == .withheld ? nil : $0 }
+        let display = ContactNames.shared.name(for: from) ?? called ?? shown
+        let handle = Handle(type: from.isPhoneNumber ? .phoneNumber : .generic, value: shown, displayName: display)
         let joins = job.map(model.assistant.takesOver) ?? false
         Task {
             do {
@@ -439,6 +442,7 @@ final class CallManager: NSObject {
         calls.removeValue(forKey: id)
         if calls.isEmpty { muted = false }
         refreshSummary()
+        if calls.isEmpty { model.callsEnded() }
         if let job = call.listensTo { model.assistant.hearsNoMore(job, refused: refused && call.connectedAt == nil) }
     }
 }
@@ -499,8 +503,9 @@ extension CallManager: ConversationManagerDelegate {
         switch action {
         case let a as StartConversationAction:
             // One the system started itself (not through startOutgoing): place it
-            // to its handle rather than refusing it.
-            if calls[id] == nil, let number = a.handles.first?.value, !number.isEmpty {
+            // to its handle rather than refusing it. A caller without a number is
+            // in the system's list in words, with nothing to dial.
+            if calls[id] == nil, let number = a.handles.first?.value, !PhoneFormat.dialString(number).isEmpty {
                 // The handle as the system keeps it (`070 1234 5678`): dial it as a number.
                 let call = Call(id: id, peer: PhoneFormat.dialString(number), name: nil, outgoing: true)
                 if number == UserDefaults.standard.string(forKey: Self.assistantLineKey) {

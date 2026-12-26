@@ -47,8 +47,10 @@ struct CallDetailView: View {
             }
 
             Section {
-                Button("Copy Number") { UIPasteboard.general.string = peer }
-                    .foregroundStyle(.primary)
+                if peer.isPhoneNumber {
+                    Button("Copy Number") { UIPasteboard.general.string = peer }
+                        .foregroundStyle(.primary)
+                }
                 Button("Delete Call Record", role: .destructive) { confirmingDelete = true }
             }
         }
@@ -81,15 +83,17 @@ struct CallDetailView: View {
                     .padding(.top, 4)
                     .entrance(2)
             }
-            GlassEffectContainer(spacing: 12) {
-                HStack(spacing: 12) {
-                    ActionTile(title: "Message", systemImage: "message.fill") { model.openThread = peer }
-                        .entrance(3)
-                    ActionTile(title: "Call", systemImage: "phone.fill") { model.dial(peer) }
-                        .entrance(4)
+            if peer.isPhoneNumber {
+                GlassEffectContainer(spacing: 12) {
+                    HStack(spacing: 12) {
+                        ActionTile(title: "Message", systemImage: "message.fill") { model.openThread = peer }
+                            .entrance(3)
+                        ActionTile(title: "Call", systemImage: "phone.fill") { model.dial(peer) }
+                            .entrance(4)
+                    }
                 }
+                .padding(.top, 22)
             }
-            .padding(.top, 22)
         }
         .frame(maxWidth: .infinity)
     }

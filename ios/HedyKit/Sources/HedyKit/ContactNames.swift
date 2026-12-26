@@ -26,6 +26,7 @@ public final class ContactNames: @unchecked Sendable {
     }
 
     public func name(for number: String) -> String? {
+        guard PeerID(number).isNumber else { return nil } // digits in a sender's name are not a number
         let k = Self.key(number)
         guard k.count >= 6 else { return nil }
         if let names = lock.withLock({ names }) { return names[k] }

@@ -13,7 +13,7 @@ struct MessagesView: View {
         let query = search.trimmingCharacters(in: .whitespaces)
         guard !query.isEmpty else { return all }
         return all.filter {
-            PhoneFormat.display($0.peer).localizedCaseInsensitiveContains(query)
+            PhoneFormat.sender($0.peer).localizedCaseInsensitiveContains(query)
                 || $0.peer.localizedCaseInsensitiveContains(query)
                 || $0.last.body.localizedCaseInsensitiveContains(query)
         }
@@ -100,7 +100,7 @@ private struct ThreadRow: View {
                 .animation(Motion.respond, value: thread.unread > 0)
             VStack(alignment: .leading, spacing: 2) {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Text(PhoneFormat.display(thread.peer))
+                    Text(PhoneFormat.sender(thread.peer))
                         .font(.body.weight(.semibold))
                         .lineLimit(1)
                     Spacer(minLength: 4)
