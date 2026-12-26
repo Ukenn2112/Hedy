@@ -14,6 +14,10 @@ import math
 from dataclasses import dataclass, field
 
 HELLO_AFTER = 4.0
+GREETED = 0.2  # a greeting is over when they are quiet for so long
+PICK_UP, GREETING = 1.5, 0.8  # after an announcement or music, a silence and then so much speech: somebody may have picked up
+GREETED_AGAIN, GUESSES = 3.0, 2  # each message of a queue looks like that, too
+OPENING = 2.0  # who has heard so much of the assistant after picking up has heard its opening
 DISCLOSE_AFTER, DISCLOSE_AGAIN, DISCLOSE_TRIES = 5.0, 12.0, 3
 GOODBYE_QUIET = 2.5
 OWNER_GRACE = 6.0  # what the owner just added may still have to be said, goodbye or not
@@ -53,6 +57,7 @@ class Rules:
     floor: bool = False  # the callee thinks aloud or explains: whatever was said before, the call is not over
     talked: bool = False  # with a person, for certain
     handing: bool = False  # the owner's phone rings, to put them through
+    saying: bool = False  # the assistant has words that wait for their moment (see `pace.py`)
     asked_at: float | None = None  # a question has been with the owner since then
 
     _away: float = 0.0  # seconds that the owner had the line
@@ -60,6 +65,7 @@ class Rules:
     _told_at: float = float("-inf")  # the owner's latest words went to the model
 
     _callee_loud: float = 0.0
+    _callee_began: float | None = None  # their speech since the last long silence, until the assistant is told of its end
     _callee_words: float = 0.0
     _assistant_loud: float = 0.0
     _assistant_first: float | None = None
@@ -68,6 +74,8 @@ class Rules:
     _open_seq: int = 0
     _assistant_judged: int = 0
     _goodbye_seq: int = 0  # 0: no goodbye stands
+    _disclosed_seq: int = 0
+    _unsaid: list[range] = field(default_factory=list)  # words of the assistant that the callee never heard
     _who_at: float = 0.0
     _held: bool = False
     _voicemail_talk: float = 0.0
@@ -92,6 +100,12 @@ class Rules:
     _busy_until: float = 0.0
     _tries: int = 0
     _disclose_tries: int = 0
+    _greeted_at: float = 0.0  # the assistant was told that it may be its turn to begin
+    _greeted_seq: int = 0
+    _guesses: int = 0
+    _talk: float = 0.0  # seconds that the assistant has spoken since then
+    _met: bool = False  # a person has been on the line
+    _waits: bool = False  # their latest words were “one moment, please”
     _sent: dict[str, float] = field(default_factory=dict)
 
     # ---- the owner takes the line ----
@@ -112,6 +126,10 @@ class Rules:
         self.handing, self._goodbye_seq = False, 0
         self.wish_done()
         self._assistant_loud = max(self._assistant_loud, now)
+
+    @property
+    def goodbye(self) -> bool:
+        return self._goodbye_seq > 0
 
     @property
     def assistant_loud(self) -> float:
@@ -138,6 +156,7 @@ class Rules:
         """Picked up after a recording. Silence before it does not count, nor does what was said to nobody."""
         self.answered = self._callee_loud = self._callee_words = self._assistant_loud = now
         self._assistant_first, self.disclosed, self._disclose_tries, self._goodbye_seq = None, False, 0, 0
+        self._callee_began, self._greeted_at, self._greeted_seq, self._guesses, self._met, self._waits = None, 0.0, self._callee_seq, 0, False, False
         self.who, self._who_at, self._over, self._key_ready, self._menu_open, self._held = "", now, "", False, False, False
         self._sent.clear()
 
@@ -150,13 +169,16 @@ class Rules:
             return math.inf  # how long it may ring is not decided here
         return self.connected + WAIT_MAX + self._away - now if self.answered is None else self.answered + self.max_seconds - now
 
-    def heard_callee(self, now: float) -> None:
+    def heard_callee(self, now: float, tone: bool = False) -> None:
+        if now - self._callee_loud >= PICK_UP:
+            self._callee_began = now if self.who in ("announcement", "hold") and not tone else None
         self._callee_loud = now
 
     def heard_assistant(self, now: float, seconds: float = 0.02) -> None:
         self._assistant_loud = now
         self._assistant_first = self._assistant_first or now
         self._with_owner = False
+        self._talk += seconds
         if self.who == "voicemail":
             self._voicemail_talk += seconds
         elif self.person_for(now) > PERSON_SURE:
@@ -177,11 +199,12 @@ class Rules:
             return
         self._callee_judged = seq
         if who and who != self.who:
-            if self.who in RECORDINGS and who == "person":
+            opened = self._greeted_at and self._talk >= OPENING and self.who == "announcement"  # it was their greeting that sounded like one
+            if who == "person" and not opened and (self.who in RECORDINGS or self.who == "hold" and not self._met):
                 # Whoever picks up now has not heard the opening.
                 self._assistant_first, self.disclosed, self._disclose_tries = None, False, 0
             self.who, self._who_at, self._voicemail_talk, self._tries = who, now, 0.0, 0
-            self._menu_open = who == "menu"
+            self._menu_open, self._met = who == "menu", self._met or who == "person"
             self._held = self._held or who == "hold"
         if stay is not None:
             self._stay = stay
@@ -195,6 +218,7 @@ class Rules:
             self._held = True
         elif wait is not None and wait < 0.3 and (open_ or 0) > 0.6 and self.who == "person":
             self._held = False  # they are back
+        self._waits = (wait or 0) > 0.6
         if open_ is not None and open_ > 0.6:
             self._open_seq = seq
         if self.who != "person" or self.handing or wants is not None and wants < 0.3 and (self._wish_at is None or self._assistant_loud < self._wish_at):
@@ -206,7 +230,10 @@ class Rules:
         if seq < self._assistant_judged:
             return
         self._assistant_judged = seq
-        if disclosed is not None and disclosed > 0.7 and self.who not in RECORDINGS:
+        if any(seq in numbers for numbers in self._unsaid):
+            return
+        if disclosed is not None and disclosed > 0.7 and self.who not in RECORDINGS and (self.who != "hold" or self._met):
+            self._disclosed_seq = self._disclosed_seq if self.disclosed else seq
             self.disclosed = True
         if goodbye is not None:
             self._goodbye_seq = seq if goodbye > 0.8 else 0
@@ -217,6 +244,15 @@ class Rules:
                 self._checking_at = self._checking_at or now
             else:
                 self._checking_at, self._checking_done, self._tries = None, False, 0
+
+    def unsaid(self, numbers: range, disclosure: bool = True, goodbye: bool = True) -> None:
+        """The callee has not heard these words of the assistant after all, or not what they said about it being an AI, or not the goodbye in them."""
+        if disclosure and self._disclosed_seq in numbers:
+            self.disclosed = False
+        if goodbye and self._goodbye_seq in numbers:
+            self._goodbye_seq = 0
+        if disclosure and goodbye:
+            self._unsaid.append(numbers)
 
     # ---- the backend and the owner ----
 
@@ -283,6 +319,8 @@ class Rules:
         return "delegate", why
 
     def _quiet(self, now: float) -> float:
+        if self.saying:
+            return 0.0
         sound = now - max(self._callee_loud, self._callee_words, self._assistant_loud)
         words = now - max(self._callee_words, self._assistant_loud)
         return max(sound, words - WORDLESS)
@@ -316,7 +354,17 @@ class Rules:
             return "hangup", "voicemail"
         if self.answered is not None and left <= (60 if self.asked_at is None else 30) and self.max_seconds > 120 and self._once("wrap_up", now):
             return "nudge", "wrap_up"
-        if (not self._callee_seq and self._assistant_first is None and now - self.answered >= HELLO_AFTER
+        if self._assistant_first is None and self.answered is not None and not self.saying and self._back_seq < 0 and now - self._callee_loud >= GREETED:
+            # Who it was is known half a second later, which is long on the phone: where somebody is due, the model is to judge that by what it hears.
+            greeting = (self.who in ("announcement", "hold") and self._guesses < GUESSES
+                        and self._callee_began is not None and self._callee_loud - self._callee_began >= GREETING)
+            person = (self.who == "person" and not self._waits and not unjudged and self._callee_judged > self._greeted_seq
+                      and (not self._greeted_at or now - self._greeted_at >= GREETED_AGAIN and self._callee_loud > self._greeted_at))
+            if greeting or person:
+                self._callee_began, self._greeted_at, self._greeted_seq, self._talk = None, now, self._callee_seq, 0.0
+                self._guesses += not person
+                return "nudge", "greeted"
+        if (not self._callee_seq and self._assistant_first is None and not self.saying and now - self.answered >= HELLO_AFTER
                 and (now - self._callee_loud >= 1.5 or now - self.answered >= 2 * HELLO_AFTER) and self._once("hello", now)):
             return "nudge", "hello"
         if (not self.disclosed and self._callee_seq and self.who not in MACHINES and self._assistant_first

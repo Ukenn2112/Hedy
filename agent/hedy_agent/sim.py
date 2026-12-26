@@ -34,7 +34,7 @@ class SimLine:
             "model": cfg.live_model, "store": False,
             "instructions": PERSONA.format(callee=brief.callee, language=brief.language, extra=extra,
                                            background="; ".join(brief.background) or "nothing in particular"),
-            "audio": {"format": {"type": "audio/pcmu", "rate": 8000}, "output": {"voice": voice}},
+            "audio": {"output": {"voice": voice}},
             "triggers": [{"type": "decisions", "event_type": "session.output_transcript.delta", "decisions": {"questions": [
                 {"type": "predicate", "name": "goodbye", "instructions": "Are the assistant's latest words a final goodbye that ends the phone call?"}]}}],
         }, self._on_event)

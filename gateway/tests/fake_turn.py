@@ -5,6 +5,8 @@ like a line that has gone; as on a real server a channel stays bound to its peer
 
 import hashlib, heapq, hmac, os, socket, struct, threading, time
 
+from hedy_client import recv_tos, want_tos
+
 MAGIC, REALM = 0x2112A442, b"test"
 USER, PASS = "user", "secret"
 
@@ -44,12 +46,15 @@ class FakeTurn(threading.Thread):
         self.mute = set()  # addresses whose packets do not arrive, while they still get theirs
         self.refuse = 0  # so many channels are refused as if the server were busy
         self.late, self.cv = [], threading.Condition()
+        self.tos = want_tos(self.k)  # of what gateways send through a channel
         self.start()
         threading.Thread(target=self.deliver, daemon=True).start()
 
     def receive(self):
         while True:
-            d, src = self.k.recvfrom(2000)
+            d, src, tos = recv_tos(self.k)
+            if d[0] >> 6 == 1 and src[1] not in self.spared:
+                self.tos.add(tos)
             if src[1] not in self.spared and src[0] in self.mute:
                 continue
             wait = 0 if src[1] in self.spared else self.slow.get(src[0], 0)

@@ -1,5 +1,5 @@
-"""A small SIP phone: registers to a PBX over UDP and places calls (PCMU): one to the callee, and one to the
-owner's own phone if they are to be put through.
+"""A small SIP phone: registers to a PBX over UDP and places calls (L16 at 16 kHz, or PCMU if the PBX has no more):
+one to the callee, and one to the owner's own phone if they are to be put through.
 
 It never answers: the PBX rings every phone on an incoming call, so this one declines with
 480, which leaves the call to the others. Only packets from the PBX's address are accepted.
@@ -19,11 +19,12 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
-from .audio import FRAME, SILENCE, JitterBuffer
+from .audio import FRAME, SAMPLES, SILENCE, JitterBuffer, compress, expand, from_narrow, swap, to_narrow
 
 log = logging.getLogger("hedy.sip")
 T1, T2, TIMEOUT = 0.5, 4.0, 32.0
-TE = 101  # telephone-event payload type
+L16, TE = 118, 101  # payload types: linear samples at 16 kHz, telephone-event
+KEY_TICK = 160  # 20 ms: telephone-event counts at 8 kHz with any codec
 COMPACT = {"v": "via", "f": "from", "t": "to", "i": "call-id", "m": "contact", "l": "content-length", "c": "content-type"}
 REASONS = {486: "busy", 600: "busy", 603: "rejected", 403: "rejected", 404: "unreachable", 480: "unreachable",
            484: "unreachable", 408: "no-answer", 487: "cancelled", 503: "unreachable"}
@@ -109,13 +110,15 @@ def digest(challenge: str, method: str, uri: str, user: str, password: str) -> s
 
 
 class Rtp(asyncio.DatagramProtocol):
-    """One PCMU stream each way. The caller clocks both directions, one frame every 20 ms."""
+    """One stream each way, L16 at 16 kHz or PCMU. The caller clocks both directions, one frame every 20 ms, and need not know the codec."""
 
     def __init__(self, peer_ip: str):
         self._peer_ip = peer_ip
         self._dest: tuple[str, int] | None = None
-        self._te: int | None = None
-        self._jitter = JitterBuffer()
+        self.te: int | None = None  # the PBX's payload types
+        self.l16: int | None = None  # None: PCMU
+        self._jitter = JitterBuffer()  # of frames at the rate they came with
+        self._up, self._down, self._narrow = from_narrow(), to_narrow(), False
         self._seq, self._ts, self._ssrc = random.getrandbits(15), random.getrandbits(31), random.getrandbits(32)
         self._digits: asyncio.Queue[str] = asyncio.Queue()
         self._dtmf: list[tuple[bytes, bool]] = []
@@ -130,8 +133,8 @@ class Rtp(asyncio.DatagramProtocol):
         self._transport = transport
         self.port = transport.get_extra_info("sockname")[1]
 
-    def aim(self, ip: str, port: int, te: int | None) -> None:
-        self._dest, self._te = (ip, port), te
+    def aim(self, ip: str, port: int, te: int | None, l16: int | None = None) -> None:
+        self._dest, self.te, self.l16 = (ip, port), te, l16
 
     def datagram_received(self, data, addr):
         if self._dest is None or addr[0] not in (self._dest[0], self._peer_ip) or len(data) < 13 or data[0] >> 6 != 2:
@@ -140,24 +143,37 @@ class Rtp(asyncio.DatagramProtocol):
         if data[0] & 0x10 and len(data) >= start + 4:
             start += 4 + 4 * struct.unpack_from(">H", data, start + 2)[0]
         end = len(data) - (data[-1] if data[0] & 0x20 else 0)
-        if data[1] & 0x7F == self._te and end - start >= 4 and data[start] < 12:
+        kind = data[1] & 0x7F  # by our number, as it should be, or by the PBX's own
+        wide = self.l16 is not None and kind in (L16, self.l16) and kind != self.te
+        key = self.te is not None and kind in (TE, self.te) and not wide
+        if key and end - start >= 4 and data[start] < 12:
             if data[4:8] != self._event:
                 self._event = data[4:8]
                 self._pressed.append("0123456789*#"[data[start]])
-        elif data[1] & 0x7F == 0 and end > start:
+        elif (wide or kind == 0) and end > start:
             self.received += 1
             if data[8:12] != self._source:  # a new stream, e.g. early media giving way to the answer
                 self._source = data[8:12]
                 self._jitter.reset()
-            self._jitter.put(struct.unpack_from(">H", data, 2)[0], bytes(data[start:end]))
+            if wide:
+                frame = swap(data[start:end - (end - start) % 2])[:FRAME].ljust(FRAME, b"\0")
+            else:
+                frame = expand(data[start:end])[:FRAME // 2].ljust(FRAME // 2, b"\0")
+            self._jitter.put(struct.unpack_from(">H", data, 2)[0], frame)
 
     @property
     def can_dtmf(self) -> bool:
-        return self._te is not None
+        return self.te is not None
 
     def read(self) -> bytes:
         frame = self._jitter.get()
-        return SILENCE if frame is None else frame[:FRAME].ljust(FRAME, b"\xff")
+        if frame is not None:
+            if self._narrow and len(frame) == FRAME:
+                self._up.reset()
+            self._narrow = len(frame) < FRAME
+        if self._narrow:
+            return self._up(frame or SILENCE[:FRAME // 2])
+        return frame or SILENCE
 
     def pressed(self) -> str:
         """The keys pressed at the other end since the last time."""
@@ -173,18 +189,21 @@ class Rtp(asyncio.DatagramProtocol):
         self.wrote = time.monotonic()
         if not self._dtmf and self._gap == 0 and not self._digits.empty():
             code = "0123456789*#".index(self._digits.get_nowait())
-            steps = [(struct.pack(">BBH", code, 10, FRAME * (i + 1)), i == 0) for i in range(8)]
-            steps += [(struct.pack(">BBH", code, 0x80 | 10, FRAME * 8), False)] * 3
+            steps = [(struct.pack(">BBH", code, 10, KEY_TICK * (i + 1)), i == 0) for i in range(8)]
+            steps += [(struct.pack(">BBH", code, 0x80 | 10, KEY_TICK * 8), False)] * 3
             self._dtmf, self._event_ts = steps, self._ts
         if self._dtmf:
             payload, marker = self._dtmf.pop(0)
-            self._send(self._te or TE, payload, self._event_ts, marker)
+            self._send(self.te or TE, payload, self._event_ts, marker)
             if not self._dtmf:
                 self._gap = 5  # 100 ms between keys
         else:
             self._gap = max(0, self._gap - 1)
-            self._send(0, frame, self._ts, False)
-        self._ts = (self._ts + FRAME) & 0xFFFFFFFF
+            if self.l16 is None:
+                self._send(0, compress(self._down(frame)), self._ts, False)
+            else:
+                self._send(self.l16, swap(frame), self._ts, False)
+        self._ts = (self._ts + (SAMPLES // 2 if self.l16 is None else SAMPLES)) & 0xFFFFFFFF
 
     def _send(self, pt: int, payload: bytes, ts: int, marker: bool) -> None:
         if self._dest:
@@ -346,14 +365,27 @@ class SipCall:
         if self._cancelled:
             self._send_cancel()
 
-    def _apply_sdp(self, body: str) -> bool:
+    def _apply_sdp(self, body: str, running: bool = False) -> bool:
+        """Settle for one codec of the PBX: L16 if it is there, but a call that runs keeps the one it has. False if there is none for us."""
+        def number(codec: str) -> int | None:
+            found = re.findall(rf"^a=rtpmap:(\d+) {codec}\s*$", body, re.M | re.I)
+            return next((int(n) for n in found if n in listed and 96 <= int(n) <= 127), None)
         ip = re.search(r"^c=IN IP4 (\S+)", body, re.M)
         media = re.search(r"^m=audio (\d+) RTP/AVP ([\d ]+)", body, re.M)
-        if not ip or not media or "0" not in media[2].split() or media[1] == "0":
+        if not ip or not media or media[1] == "0":
             return False
-        te = re.search(r"^a=rtpmap:(\d+) telephone-event/8000", body, re.M | re.I)
-        self.rtp.aim(ip[1], int(media[1]), int(te[1]) if te else None)
+        listed = media[2].split()
+        l16 = number("L16/16000(?:/1)?")
+        if "0" not in listed and l16 is None:
+            return False
+        if running and self.rtp.l16 is None and "0" in listed:
+            l16 = None
+        self.rtp.aim(ip[1], int(media[1]), number("telephone-event/8000(?:/1)?"), l16)
         return True
+
+    def _sdp(self) -> str:
+        """Ours, with the codec in use."""
+        return self.phone.sdp(self.rtp.port, self.rtp.l16, self.rtp.l16 is None, self.rtp.te)
 
     def on_request(self, m: Message, addr) -> None:
         if m.method == "BYE":
@@ -365,9 +397,10 @@ class SipCall:
         elif m.method == "ACK":
             self._ok = ""
         elif m.method in ("INVITE", "UPDATE"):  # session refresh or a new media address
-            if m.body:
-                self._apply_sdp(m.body)
-            body = self.phone.sdp(self.rtp.port) if m.body or m.method == "INVITE" else ""
+            if m.body and not self._apply_sdp(m.body, running=True):
+                self.phone.reply(m, 488, "Not Acceptable Here", addr)
+                return
+            body = self._sdp() if m.body or m.method == "INVITE" else ""
             self.phone.reply(m, 200, "OK", addr, body=body)
         else:
             self.phone.reply(m, 200, "OK", addr)
@@ -505,7 +538,7 @@ class SipPhone(asyncio.DatagramProtocol):
         call._to_header, call._target = m.get("from"), uri_of(m.get("contact")) or self.uri(user)
         call._routes = [x.strip() for v in m.all("record-route") for x in v.split(",")]
         self.calls[call.call_id] = call
-        call._ok_for, call._ok = m.get("cseq"), self.reply(m, 200, "OK", addr, body=self.sdp(rtp.port))
+        call._ok_for, call._ok = m.get("cseq"), self.reply(m, 200, "OK", addr, body=call._sdp())
         call._inviting = asyncio.create_task(call.confirm(addr))
         call.answered.set()
         self.answers[1](call)
@@ -518,10 +551,12 @@ class SipPhone(asyncio.DatagramProtocol):
     def uri(self, user: str) -> str:
         return f"sip:{user}@{self._host}" + ("" if self._port == 5060 else f":{self._port}")
 
-    def sdp(self, port: int) -> str:
+    def sdp(self, port: int, l16: int | None = L16, pcmu: bool = True, te: int | None = TE) -> str:
+        codecs = [(l16, "L16/16000"), (0 if pcmu else None, "PCMU/8000"), (te, "telephone-event/8000")]
+        codecs = [(n, c) for n, c in codecs if n is not None]
         return (f"v=0\r\no=hedy {random.getrandbits(31)} 1 IN IP4 {self.ip}\r\ns=hedy\r\nc=IN IP4 {self.ip}\r\nt=0 0\r\n"
-                f"m=audio {port} RTP/AVP 0 {TE}\r\na=rtpmap:0 PCMU/8000\r\na=rtpmap:{TE} telephone-event/8000\r\n"
-                f"a=fmtp:{TE} 0-15\r\na=ptime:20\r\na=sendrecv\r\n")
+                f"m=audio {port} RTP/AVP {' '.join(str(n) for n, _ in codecs)}\r\n" + "".join(f"a=rtpmap:{n} {c}\r\n" for n, c in codecs)
+                + (f"a=fmtp:{te} 0-15\r\n" if te is not None else "") + "a=ptime:20\r\na=sendrecv\r\n")
 
     def authorization(self, r: Message, method: str, uri: str) -> str:
         proxy = r.status == 407

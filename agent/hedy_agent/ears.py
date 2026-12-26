@@ -10,7 +10,7 @@ from collections.abc import Callable
 
 from openai import AsyncOpenAI
 
-from .audio import level
+from .audio import RATE, Resampler, level
 from .brief import Brief
 
 log = logging.getLogger("hedy.ears")
@@ -32,7 +32,7 @@ def hints(b: Brief) -> dict:
 
 
 class Ears:
-    """`hear(frame)` takes G.711 mu-law, 20 ms at a time; `on_words(text)` gets the words as they come.
+    """`hear(frame)` takes 20 ms at a time; `on_words(text)` gets the words as they come.
 
     It is only a help for whoever reads along: if it fails, the call goes on without it."""
 
@@ -63,7 +63,7 @@ class Ears:
         try:
             async with self._client.realtime.connect(extra_query={"intent": "transcription"}) as conn:
                 await conn.session.update(session={"type": "transcription", "audio": {"input": {
-                    "format": {"type": "audio/pcmu"}, "transcription": {"model": self._model} | self._about, "turn_detection": None}}})
+                    "format": {"type": "audio/pcm", "rate": 24000}, "transcription": {"model": self._model} | self._about, "turn_detection": None}}})
                 sending = asyncio.create_task(self._send(conn))
                 try:
                     async for e in conn:
@@ -78,11 +78,12 @@ class Ears:
             log.warning("the owner's words are not written down: %r", e)
 
     async def _send(self, conn) -> None:
+        up = Resampler(3, 2, RATE, 7900, 32)  # it takes linear samples at 24 kHz only
         while True:
             frames = [await self._out.get()]
             while frames[-1] is not None and len(frames) < 5:
                 frames.append(await self._out.get())
-            if audio := b"".join(f for f in frames if f):
+            if audio := up(b"".join(f for f in frames if f)):
                 await conn.input_audio_buffer.append(audio=base64.b64encode(audio).decode())
             if frames[-1] is None:
                 await conn.input_audio_buffer.commit()

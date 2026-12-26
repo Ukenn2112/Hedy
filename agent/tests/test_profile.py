@@ -10,7 +10,7 @@ from types import SimpleNamespace
 import pytest
 
 from hedy_agent import cli, profile, prompts, text, voices
-from hedy_agent.audio import ULAW, louder
+from hedy_agent.audio import linear, louder
 from hedy_agent.brief import Brief
 from hedy_agent.config import Config
 from hedy_agent.profile import Changes, Item, Profile, is_secret
@@ -247,7 +247,23 @@ def test_a_quiet_voice_is_made_louder(data):
 
 
 def test_amplified_audio():
-    table = louder(2.0)
-    for code, value in enumerate(ULAW):
-        assert ULAW[table[code]] == pytest.approx(max(-32124, min(32124, value * 2)), rel=0.04, abs=9)
-    assert b"ab".translate(None) == b"ab"
+    assert louder(linear([0, 1, -300, 16000, 20000, -20000]), 2.0) == linear([0, 2, -600, 32000, 32767, -32768])  # cut off, not wrapped around
+
+
+def test_a_japanese_call_is_prepared_in_japanese():
+    b = Brief(**BRIEF | {"language": "Japanese", "scene": "忙しい窓口"})
+    with_owner, without = prompts.live(b, ME, True), prompts.live(b, ME)
+    for p in (with_owner, without):
+        assert "AIアシスタント" in p and b.objective in p and b.voicemail in p and "忙しい窓口" in p and all(a in p for a in b.ask + b.limits + b.facts)
+        assert "Delegation policy" in p and "Interruption policy" in p and "\\n" not in p and "{" not in p
+    assert "put_through" in with_owner and "put_through" not in without and "かけ直す" in without
+    assert "You are an AI assistant" in prompts.live(Brief(**BRIEF | {"language": "English"}), ME, True)
+    assert prompts.greeted(b) != prompts.greeted(Brief(**BRIEF | {"language": "English"}))
+
+
+@pytest.mark.parametrize("language", ["Japanese", "English"])
+def test_a_call_without_a_name(language):
+    b = Brief(**BRIEF | {"language": language, "owner_name": ""})
+    for put_through in (True, False):
+        p = prompts.live(b, Profile(), put_through)
+        assert "「」" not in p and "“”" not in p and "  " not in p.replace("\n  ", "\n")

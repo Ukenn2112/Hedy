@@ -10,7 +10,7 @@ import pytest
 
 import hedy_agent.call as call_module
 import hedy_agent.live as live_module
-from hedy_agent.audio import SILENCE
+from hedy_agent.audio import FRAME, SILENCE
 from hedy_agent.live import Live, LiveError, Unreachable, reachable
 from test_call import FakeLive, rig  # noqa: F401
 
@@ -95,7 +95,7 @@ async def test_the_home_line_is_used_while_it_works(model_host, monkeypatch):
     await live.start()
     live.audio(SILENCE)
     await asyncio.sleep(0.02)
-    assert c.made[0][0] == Live.HOME and not live.detoured and c.made[0][1].audio == [160]
+    assert c.made[0][0] == Live.HOME and not live.detoured and c.made[0][1].audio == [FRAME]
     live.closing = True
     await live.close()
 

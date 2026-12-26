@@ -79,6 +79,7 @@ class Turn:
         self._out: list[dict] = []
         self._active = self._backlog = False
         self.unheard = ""  # what the model believes to have said
+        self.stopped = False  # a sentence that was let through was stopped after all
 
     # ---- the callee ----
 
@@ -103,6 +104,16 @@ class Turn:
     @property
     def holding(self) -> bool:
         return self._state == "held"
+
+    @property
+    def nodding(self) -> bool:
+        return self._state == "nod"
+
+    def interrupted(self, now: float, owed: bool) -> None:
+        """They have taken the floor in the middle of its words (see `pace.py`), and the rest is not heard."""
+        if self._open and self._state == "":
+            self._drop(now, tell=False)
+        self._owed = self._owed or owed
 
     def overdue(self, now: float) -> bool:
         """They are done and wait, and the model believes that it has replied. A long pause within an explanation is not the end of it."""
@@ -131,7 +142,7 @@ class Turn:
         if self._state in ("held", "skip"):
             play.clear()
         self._events.clear()
-        self._clear, self._stop, self._backlog, self._owed, self.unheard = False, False, False, False, ""
+        self._clear, self._stop, self._backlog, self._owed, self.stopped, self.unheard = False, False, False, False, False, ""
         self._end()
 
     def holds(self, event: dict, now: float) -> bool:
@@ -155,6 +166,8 @@ class Turn:
                 self._events.append(event)
                 return True
             self._heard()
+            if self._state == "nod":
+                self._state = ""  # it began with a yes, and is a reply
         elif not self._why:
             self._owed = False  # “understood, thank you” is a reply, too
         return False
@@ -172,6 +185,7 @@ class Turn:
             self._stop = False
             if self._backlog:
                 self._backlog = False
+                self.stopped = True
                 self._drop(now)
         if self._clear:
             self._clear = False

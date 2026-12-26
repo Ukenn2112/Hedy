@@ -2,6 +2,7 @@
 
     python test_turn.py            # needs only this machine: fake PBX, relay service and TURN server
     python test_turn.py ../ios/HedyKit/.build/debug/hedy-cli     # the app's code instead of our client; -v: the gateway's log
+    --l16: with a PBX that takes L16/16000 instead of PCMU only
 
 The lines are this machine's loopback and LAN addresses; the servers ignore one of them to cut it. While one line is
 left no frame may be missing, whichever it is, and a line that comes back has to be used again."""
@@ -10,7 +11,7 @@ import base64, contextlib, hashlib, json, os, re, socket, ssl, struct, subproces
 
 sys.path.insert(0, os.path.dirname(__file__))
 from fake_turn import PASS, USER, FakeTurn  # noqa: E402
-from hedy_client import Client, Media, Opus, Pairing  # noqa: E402
+from hedy_client import VOICE, Client, Media, Opus, Pairing  # noqa: E402
 from test_local import GW, PASSWORD, FakePBX, rms, tone_frames  # noqa: E402
 from turn_client import TurnMedia  # noqa: E402
 
@@ -101,7 +102,8 @@ class Phone(threading.Thread):
 
     def missing(self, since, until=None):
         ts = [s for t, s in self.heard if since <= t < (until or time.time())]
-        return (max(ts) - min(ts)) // 320 + 1 - len(set(ts))
+        known = {s for _, s in self.heard}  # what a slow line still delivers may be older than what came before `since`
+        return sum(s not in known for s in range(min(ts), max(ts) + 1, 320))
 
     def longest_gap(self, since):
         t = [x for x, _ in self.heard if x >= since] + [time.time()]
@@ -138,7 +140,7 @@ def rig():
                 f"relay=https://localhost:{relay.port}\nlines={",".join(lines)}\n")
     pair = lambda: subprocess.check_output([GW, "pair", "-c", conf, "--name", "T"], text=True, stderr=subprocess.DEVNULL).strip()  # noqa: E731
     first = pair()
-    pbx = FakePBX()
+    pbx = FakePBX(["118 L16/16000", "0"] if "--l16" in sys.argv else ["0"])
     pbx.start()
     gw = subprocess.Popen([GW, "run", "-c", conf], stderr=open(logfile, "w"), env=os.environ | {"SSL_CERT_FILE": relay.cert})
     log = lambda: open(logfile).read()  # noqa: E731
@@ -182,7 +184,8 @@ def with_our_client():
         a, b = list(turn.copies.values())
         assert abs(a - b) < 40 and min(a, b) > 40, turn.copies
         assert {line_of(phone.first), line_of(phone.second)} == set(lines)
-        print("every packet comes over both lines: ok", turn.copies)
+        assert fake.tos == {VOICE}, fake.tos
+        print("every packet comes over both lines, with the priority of voice: ok", turn.copies)
 
         # either line dies, first the one that carries the control connection: nothing is missing, control moves,
         # an app that knows only the first address is told the one that works
@@ -213,11 +216,15 @@ def with_our_client():
 
         # a line gets very slow, and then it is the only one: used as it is, not opened again and again
         slow, quick = lines
-        addresses, n = (phone.first, phone.second), log().count("opening it again")
+        for _ in range(5):  # a line that nobody heard in the outage is opened again a little later
+            addresses, n = (phone.first, phone.second), log().count("opening it again")
+            time.sleep(3)
+            if (phone.first, phone.second) == addresses and log().count("opening it again") == n:
+                break
         fake.slow[slow] = 1.2
         t = time.time()
         time.sleep(6)
-        assert (phone.first, phone.second) == addresses and phone.missing(t) == 0
+        assert (phone.first, phone.second) == addresses and phone.missing(t) == 0, (addresses, phone.first, phone.second, phone.missing(t))
         dead.add(quick)
         time.sleep(8)
         assert log().count("opening it again") == n + 1, "only the dead one"
@@ -227,9 +234,10 @@ def with_our_client():
         until("both lines again", lambda: {line_of(phone.first), line_of(phone.second)} == set(lines) and all(phone.turn.fresh(a) for a in (phone.first, phone.second)), 15)
 
         # only the way out of a line is dead
-        t = time.time()
+        time.sleep(1.5)  # for what the slow line still had on its way
+        t, n = time.time(), log().count("opening it again")
         fake.mute.add(quick)
-        until("the half-dead line is noticed", lambda: "nobody hears us" in log() or "nothing heard" in log()[-600:], 8)
+        until("the half-dead line is noticed", lambda: log().count("opening it again") > n, 8)
         fake.mute.clear()
         time.sleep(0.5)
         assert phone.missing(t) == 0

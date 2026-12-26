@@ -308,8 +308,10 @@ first token it sees for a gateway id.
   `call.answer`, `486`/`603` on rejection. Only one active call is supported.
 * Outgoing: INVITE `sip:<to>@<pbx>`; map 18x to `call.progress`, 200 to
   `call.connected`, failures to `call.ended`.
-* Media toward the PBX: RTP PCMU (8 kHz) or L16/G.722 when offered; DTMF as
-  RFC 4733 `telephone-event`.
+* Media toward the PBX: RTP `L16/16000` (preferred) or `PCMU/8000`, whichever the
+  PBX takes, 20 ms; DTMF as RFC 4733 `telephone-event/8000`. The app need not know:
+  its Opus stream is announced at 16 kHz in both cases, and the frames may change
+  their bandwidth at any time.
 * MESSAGE in: store, then `msg.incoming` (or alert push). MESSAGE out:
   `msg.send` → MESSAGE to `sip:<to>@<pbx>`; the PBX's final answer gives
   `msg.status`. A PBX that learns of a failure only later may send a MESSAGE

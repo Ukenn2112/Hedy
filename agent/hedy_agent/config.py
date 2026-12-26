@@ -27,7 +27,7 @@ class Config:
     sip_user: str = ""
     sip_password: str = field(default="", repr=False)
     owner_phone: str = "hedy"  # the PBX extension that rings the owner's phone, to put them through
-    speech_eagerness: str = "medium"  # low, medium or high: how soon it speaks in a pause
+    speech_eagerness: str = "high"  # low, medium or high: how soon it speaks in a pause; `pace.py` sees to it that this is not too soon
     live_model: str = "gpt-live-1.2"
     backend_model: str = "gpt-6-luna"
     text_model: str = "gpt-6-luna"

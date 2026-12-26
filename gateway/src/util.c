@@ -422,6 +422,15 @@ int open_udp(const char *host, int port)
 	return open_bound(h, port, SOCK_DGRAM);
 }
 
+/* DSCP EF: routers and Wi-Fi put it in the queue for voice. Where that cannot be set, the packets go as before. An
+ * IPv6 socket needs both, as it may carry IPv4 as well. */
+void mark_voice(int fd)
+{
+	int tos = 0xb8;
+	(void)setsockopt(fd, IPPROTO_IP, IP_TOS, &tos, sizeof tos);
+	(void)setsockopt(fd, IPPROTO_IPV6, IPV6_TCLASS, &tos, sizeof tos);
+}
+
 int local_ip_toward(const struct sockaddr *dst, socklen_t dlen, char *out, size_t n)
 {
 	int fd = socket(dst->sa_family, SOCK_DGRAM, 0);

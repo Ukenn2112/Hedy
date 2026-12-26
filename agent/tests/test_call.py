@@ -9,7 +9,7 @@ from types import SimpleNamespace as NS
 import pytest
 
 from hedy_agent import call as call_module, rules as rules_module
-from hedy_agent.audio import FRAME, SILENCE, Loudness, SpeechDetector, ULAW, level
+from hedy_agent.audio import FRAME, RATE, SAMPLES, SILENCE, Loudness, SpeechDetector, level, linear
 from hedy_agent.brief import Brief
 from hedy_agent.call import Call
 from hedy_agent.config import Config
@@ -95,6 +95,12 @@ class FakeLine:
         return self.confirms
 
 
+@pytest.fixture(autouse=True)
+def plain_voice(monkeypatch):
+    """What the model says reaches the line byte by byte."""
+    monkeypatch.setattr(call_module, "Handset", lambda: lambda frame: frame)
+
+
 @pytest.fixture
 async def rig(monkeypatch):
     FakeLive.made, FakeLive.fail = [], False
@@ -127,7 +133,10 @@ async def test_audio_flows_only_after_the_answer(rig):
     await asyncio.sleep(0.05)
     live.play.put(LOUD * 3)
     await asyncio.sleep(0.1)
-    assert LOUD in live.audio_in and LOUD in line.out
+    assert LOUD in live.audio_in and LOUD not in line.out  # not while they speak
+    line.sound = SILENCE
+    await asyncio.sleep(0.8)
+    assert line.out.count(LOUD) == 3
     line.ended.set_result("remote")
     result = await asyncio.wait_for(task, 1)
     assert result["reason"] == "remote" and result["live_seconds"] == 10 and live.closed and line.hung
@@ -243,9 +252,8 @@ async def test_keys(rig):
 
 
 def tone(*hz, warble=0.0, n=100):
-    enc = lambda v: min(range(256), key=lambda c: abs(ULAW[c] - v))
-    x = [sum(4000 * math.sin(2 * math.pi * f * i / 8000) for f in hz) * (1 + warble * math.sin(2 * math.pi * 16 * i / 8000)) / 2 for i in range(160 * n)]
-    return [bytes(enc(v) for v in x[k:k + 160]) for k in range(0, len(x), 160)]
+    x = [round(sum(4000 * math.sin(2 * math.pi * f * i / RATE) for f in hz) * (1 + warble * math.sin(2 * math.pi * 16 * i / RATE)) / 2) for i in range(SAMPLES * n)]
+    return [linear(x[k:k + SAMPLES]) for k in range(0, len(x), SAMPLES)]
 
 
 def test_ringback_is_not_taken_for_a_voice():
@@ -594,8 +602,9 @@ async def test_the_owner_takes_the_line_and_gives_it_back(both, monkeypatch):
     owner.answered.set()
     await asyncio.sleep(0.05)
     assert CALLEE in owner.out and OWNER not in line.out  # the callee has not been told yet
+    line.sound = SILENCE
     live.play.put(AI * 3)
-    await asyncio.sleep(0.25)
+    await asyncio.sleep(1.5)
     assert AI in line.out and handovers(events) == ["ringing", "talking"] and OWNER in line.out
     # The assistant is not heard, not written down and does nothing, but the callee is still written down.
     line.out.clear()
@@ -927,7 +936,13 @@ async def test_the_owner_listens_and_steps_in_at_once(both):
     ear.sound, line.sound = OWNER, CALLEE
     call.listen(ear)
     live.play.put(AI * 3)
-    await asyncio.sleep(0.2)
+    for _ in range(30):  # a short yes into its words
+        await asyncio.sleep(0.02)
+        if AI in line.out:
+            break
+        line.sound = SILENCE
+    line.sound = CALLEE
+    await asyncio.sleep(0.1)
     assert CALLEE in ear.out and line.out and OWNER not in line.out  # hears both, is not heard
     assert any(f not in (CALLEE, AI, SILENCE) for f in ear.out)  # both at the same time
     before = len(live.told)
@@ -1480,8 +1495,7 @@ async def test_the_introduction_stays_until_the_owner_has_spoken(both, monkeypat
 
 
 def frame_at(amplitude):
-    code = min(range(128, 256), key=lambda c: abs(ULAW[c] - amplitude))
-    return bytes([code, code - 128] * 80)
+    return linear(([amplitude] * 8 + [-amplitude] * 8) * (SAMPLES // 16))
 
 
 def test_a_faint_callee_is_brought_up_for_the_owner():
@@ -1595,3 +1609,63 @@ async def test_the_phone_of_an_owner_who_ends_the_call_stays_silent(both):
     going.set()
     await asyncio.sleep(0.2)
     assert handovers(events) == []
+
+
+async def test_the_floor_is_theirs(both):
+    call, line, owner, events, task = both
+    live = FakeLive.made[0]
+    await told_who_calls(live)
+    await asyncio.sleep(0.6)
+    live.play.put(AI * 250)
+    live.words("output", "来週の予約を変えていただきたくて、")
+    for _ in range(100):
+        await asyncio.sleep(0.02)
+        if AI in line.out:
+            break
+    await asyncio.sleep(1.1)
+    line.sound = CALLEE
+    await asyncio.sleep(1.2)
+    said = line.out.count(AI)
+    line.sound = SILENCE
+    await asyncio.sleep(0.3)
+    assert 60 < said < 200 and line.out.count(AI) == said  # the rest is dropped
+    assert [e["text"] for e in events if e.get("which") == "their-floor"] == ["来週の予約を変えていただきたくて、"]
+    assert any(channel == "thinking" and "来週の予約" in text for channel, text in live.told)
+
+
+async def test_a_reply_replaces_what_they_have_talked_past(both):
+    call, line, owner, events, task = both
+    live, reply = FakeLive.made[0], b"\x11" * FRAME
+    line.sound = CALLEE
+    await asyncio.sleep(0.3)
+    live.words("output", "田中の代理のAIアシスタントです。")
+    live.decide(disclosed=0.99, goodbye=0.0, checking=0.0)
+    live.play.put(AI * 50)
+    await asyncio.sleep(1.2)
+    assert call.rules.disclosed and AI not in line.out
+    line.sound = SILENCE
+    await asyncio.sleep(1.1)
+    live.words("output", "はい、木曜の件です。")
+    live.play.put(reply * 40)
+    await asyncio.sleep(1.2)
+    assert AI not in line.out and line.out.count(reply) == 40
+    assert [e["text"] for e in events if e.get("which") == "their-floor"] == ["田中の代理のAIアシスタントです。"]
+    live.decide(disclosed=0.99, goodbye=0.0, checking=0.0)  # the score is about all that the model has said
+    assert not call.rules.disclosed
+    live.words("output", "AIアシスタントです。")
+    live.decide(disclosed=0.99, goodbye=0.0, checking=0.0)
+    assert call.rules.disclosed
+    live.lost.set_result("gone")
+    await asyncio.sleep(0.3)
+    assert "田中の代理のAIアシスタントです。" in FakeLive.made[-1].session["input"][-1]["content"][0]["text"]
+
+
+async def test_it_begins_when_the_callee_has_greeted(rig):
+    call, line, events, task = rig
+    live = FakeLive.made[0]
+    line.answered.set()
+    await asyncio.sleep(0.05)
+    live.words("input", "はい、みどり歯科です。")
+    live.decide(who="person", open=0.9)
+    await asyncio.sleep(0.4)
+    assert [t for _, t in live.told].count(call_module.prompts.greeted(BRIEF)) == 1

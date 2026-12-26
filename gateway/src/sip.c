@@ -18,6 +18,7 @@
 #define INVITE_PROCEEDING_MS 180000
 #define REG_EXPIRES 300
 #define RING_FALLBACK_MS 10000
+#define TE_PT 101 /* telephone-event in our offers */
 #define MAX_TRANS 16
 #define CACHE 8
 
@@ -251,17 +252,18 @@ struct sdp {
 	char ip[64];
 	int port;
 	bool pcmu;
+	int l16_pt; /* L16/16000 mono, -1: not there */
 	int te_pt;
 };
 
 static int sdp_parse(const char *body, struct sdp *s)
 {
 	memset(s, 0, sizeof *s);
-	s->te_pt = -1;
+	s->te_pt = s->l16_pt = -1;
 	if (!body || !*body)
 		return -1;
 	char *copy = strdup(body), *save = NULL;
-	bool in_audio = false;
+	bool in_audio = false, listed[128] = { false };
 	char sess_ip[64] = "";
 	for (char *l = strtok_r(copy, "\r\n", &save); l; l = strtok_r(NULL, "\r\n", &save)) {
 		if (!strncmp(l, "m=", 2)) {
@@ -275,8 +277,9 @@ static int sdp_parse(const char *body, struct sdp *s)
 							p++;
 						if (!*p)
 							break;
-						if (atoi(p) == 0 && *p == '0')
-							s->pcmu = true;
+						int pt = isdigit((unsigned char)*p) ? atoi(p) : -1;
+						if (pt >= 0 && pt < 128)
+							listed[pt] = true;
 						p += strcspn(p, " ");
 					}
 			}
@@ -285,12 +288,15 @@ static int sdp_parse(const char *body, struct sdp *s)
 		} else if (in_audio && !strncmp(l, "a=rtpmap:", 9)) {
 			int pt = atoi(l + 9);
 			const char *enc = strchr(l, ' ');
-			if (enc && !strncasecmp(enc + 1, "telephone-event/8000", 20))
+			if (!enc || pt < 96 || pt > 127 || !listed[pt])
+				continue;
+			if (!strncasecmp(enc + 1, "telephone-event/8000", 20) && pt != s->l16_pt)
 				s->te_pt = pt;
-			if (enc && !strncasecmp(enc + 1, "PCMU/8000", 9) && pt == 0)
-				s->pcmu = true;
+			else if ((!strcasecmp(enc + 1, "L16/16000") || !strcasecmp(enc + 1, "L16/16000/1")) && s->l16_pt < 0 && pt != s->te_pt)
+				s->l16_pt = pt;
 		}
 	}
+	s->pcmu = listed[0];
 	if (!s->ip[0])
 		snprintf(s->ip, sizeof s->ip, "%s", sess_ip);
 	free(copy);
@@ -580,6 +586,11 @@ static struct {
 	int ok_interval;
 	/* outgoing */
 	struct ctrans *inv;
+	struct { /* what our SDP names; the first is preferred */
+		int l16_pt; /* -1: no L16/16000 */
+		bool pcmu;
+		int te_pt;
+	} codecs;
 	char sdp_o[32];
 	unsigned sdp_ver;
 	bool pushed[MAX_DEVICES];
@@ -590,11 +601,43 @@ static void sdp_body(struct sb *b)
 	if (!D.sdp_o[0])
 		snprintf(D.sdp_o, sizeof D.sdp_o, "%u", random_u32() & 0x7fffffff);
 	const char *ipv = strchr(local_ip, ':') ? "IP6" : "IP4";
-	sb_printf(b,
-	          "v=0\r\no=hedy %s %u IN %s %s\r\ns=hedy\r\nc=IN %s %s\r\nt=0 0\r\n"
-	          "m=audio %d RTP/AVP 0 101\r\na=rtpmap:0 PCMU/8000\r\na=rtpmap:101 telephone-event/8000\r\n"
-	          "a=fmtp:101 0-16\r\na=ptime:20\r\na=sendrecv\r\n",
-	          D.sdp_o, D.sdp_ver, ipv, local_ip, ipv, local_ip, media_rtp_port());
+	int l16 = D.codecs.l16_pt, te = D.codecs.te_pt;
+	sb_printf(b, "v=0\r\no=hedy %s %u IN %s %s\r\ns=hedy\r\nc=IN %s %s\r\nt=0 0\r\nm=audio %d RTP/AVP", D.sdp_o, D.sdp_ver,
+	          ipv, local_ip, ipv, local_ip, media_rtp_port());
+	if (l16 >= 0)
+		sb_printf(b, " %d", l16);
+	if (D.codecs.pcmu)
+		sb_printf(b, " 0");
+	if (te >= 0)
+		sb_printf(b, " %d", te);
+	sb_printf(b, "\r\n");
+	if (l16 >= 0)
+		sb_printf(b, "a=rtpmap:%d L16/16000\r\n", l16);
+	if (D.codecs.pcmu)
+		sb_printf(b, "a=rtpmap:0 PCMU/8000\r\n");
+	if (te >= 0)
+		sb_printf(b, "a=rtpmap:%d telephone-event/8000\r\na=fmtp:%d 0-16\r\n", te, te);
+	sb_printf(b, "a=ptime:20\r\na=sendrecv\r\n");
+}
+
+/* Offer both codecs; the PBX's answer decides. */
+static void offer_codecs(void)
+{
+	D.codecs.l16_pt = L16_PT;
+	D.codecs.pcmu = true;
+	D.codecs.te_pt = TE_PT;
+}
+
+/* Settle for one codec of the PBX's SDP: L16 if it is there, but a call that runs keeps the one it has. False if there is none for us. */
+static bool choose_codec(const struct sdp *s, bool keep_pcmu)
+{
+	if (s->l16_pt < 0 && !s->pcmu)
+		return false;
+	D.codecs.pcmu = s->pcmu && (s->l16_pt < 0 || keep_pcmu);
+	D.codecs.l16_pt = D.codecs.pcmu ? -1 : s->l16_pt;
+	D.codecs.te_pt = s->te_pt;
+	media_set_pbx(s->ip, s->port, s->te_pt, D.codecs.l16_pt);
+	return true;
 }
 
 static void call_reset(void)
@@ -845,14 +888,12 @@ static void progress(const char *state, int level)
 	control_broadcast(o, true);
 }
 
-static void apply_sdp(const struct sipmsg *r)
+/* The PBX's answer to our offer. */
+static void apply_answer(const struct sipmsg *r)
 {
 	struct sdp s;
-	if (r->body_len && sdp_parse(r->body, &s) == 0) {
-		if (!s.pcmu)
-			logm("PBX answer without PCMU; audio may fail");
-		media_set_pbx(s.ip, s.port, s.te_pt);
-	}
+	if (r->body_len && sdp_parse(r->body, &s) == 0 && !choose_codec(&s, false))
+		logm("the PBX's answer has neither L16/16000 nor PCMU: no audio");
 }
 
 static void on_invite_response(struct ctrans *t, const struct sipmsg *r)
@@ -874,7 +915,7 @@ static void on_invite_response(struct ctrans *t, const struct sipmsg *r)
 		if (r->status == 100) {
 			progress("trying", 1);
 		} else if (r->status == 183 && r->body_len) {
-			apply_sdp(r);
+			apply_answer(r);
 			media_pbx_enable(true);
 			if (call.state == CALL_OUT_DIALING)
 				call.state = CALL_OUT_EARLY;
@@ -896,7 +937,7 @@ static void on_invite_response(struct ctrans *t, const struct sipmsg *r)
 		}
 		snprintf(D.remote, sizeof D.remote, "%s", sip_hdr(r, "To"));
 		hdr_uri(sip_hdr(r, "Contact"), D.target, sizeof D.target);
-		apply_sdp(r);
+		apply_answer(r);
 		dialog_request("ACK", t->cseq, NULL);
 		media_pbx_enable(true);
 		call.state = CALL_CONNECTED;
@@ -1073,8 +1114,12 @@ static void incoming_invite(const struct sipmsg *m)
 			respond(m, 481, "Call/Transaction Does Not Exist", NULL, NULL, NULL, NULL);
 			return;
 		}
-		/* re-INVITE: accept, follow a media change */
-		apply_sdp(m);
+		/* re-INVITE: accept, follow a media change. Without an offer ours names the codec in use. */
+		struct sdp offer;
+		if (m->body_len && sdp_parse(m->body, &offer) == 0 && !choose_codec(&offer, D.codecs.pcmu)) {
+			respond(m, 488, "Not Acceptable Here", NULL, NULL, NULL, NULL);
+			return;
+		}
 		struct sb s = { 0 };
 		D.sdp_ver++;
 		sdp_body(&s);
@@ -1089,7 +1134,7 @@ static void incoming_invite(const struct sipmsg *m)
 		return;
 	}
 	struct sdp s;
-	if (!m->body_len || sdp_parse(m->body, &s) < 0 || !s.pcmu) {
+	if (!m->body_len || sdp_parse(m->body, &s) < 0 || (s.l16_pt < 0 && !s.pcmu)) {
 		respond(m, 488, "Not Acceptable Here", "noaudio", NULL, NULL, NULL);
 		return;
 	}
@@ -1098,7 +1143,7 @@ static void incoming_invite(const struct sipmsg *m)
 		respond(m, 500, "Server Internal Error", "nomedia", NULL, NULL, NULL);
 		return;
 	}
-	media_set_pbx(s.ip, s.port, s.te_pt);
+	choose_codec(&s, false);
 	call.state = CALL_IN_RINGING;
 	call.outgoing = false;
 	call.started = now_ms();
@@ -1289,6 +1334,7 @@ const char *sip_dial(const char *id, const char *to)
 	char c[24];
 	rand_hex(c, 10);
 	snprintf(D.callid, sizeof D.callid, "%s@%s", c, local_ip);
+	offer_codecs();
 	send_invite(NULL, NULL);
 	logm("dialing %s (call %s)", num, id);
 	return NULL;

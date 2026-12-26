@@ -21,7 +21,7 @@
 
 #define MEDIA_RATE 16000   /* app side timestamp rate */
 #define FRAME_MS 20
-#define PBX_FRAME 160      /* 20 ms at 8 kHz */
+#define L16_PT 118         /* payload type of L16/16000 in our offers; Asterisk has the same */
 
 #if defined(__GNUC__)
 #define PRINTF(a, b) __attribute__((format(printf, a, b)))
@@ -77,6 +77,7 @@ int set_nonblock(int fd);
 bool start_thread(void *(*run)(void *), void *arg); /* detached, small stack */
 int open_listen_tcp(const char *spec, int defport);
 int open_udp(const char *host, int port);
+void mark_voice(int fd); /* its packets go first */
 int local_ip_toward(const struct sockaddr *dst, socklen_t dlen, char *out, size_t n);
 
 /* ---- crypto.c ---- */
@@ -196,7 +197,7 @@ json_object *control_incoming_msg(void); /* call.incoming for the current call *
 int media_init(void);
 int media_call_start(void);                 /* new key/session, codecs */
 void media_call_stop(void);
-void media_set_pbx(const char *ip, int port, int te_pt);
+void media_set_pbx(const char *ip, int port, int te_pt, int l16_pt); /* l16_pt < 0: PCMU */
 void media_pbx_enable(bool on);             /* send audio toward the PBX */
 void media_dtmf(const char *digits);
 void media_tick(int64_t now);

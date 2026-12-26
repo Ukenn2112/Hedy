@@ -218,6 +218,21 @@ class Client:
             self.sock.close()
 
 
+VOICE = 0xB8  # the priority that voice packets carry (DSCP EF)
+
+
+def want_tos(sock) -> set:
+    """A set for the priorities that arrive at `sock`."""
+    if sock.family == socket.AF_INET:
+        sock.setsockopt(socket.IPPROTO_IP, socket.IP_RECVTOS, 1)
+    return set()
+
+
+def recv_tos(sock, n=2000):
+    d, extra, _, addr = sock.recvmsg(n, 64)
+    return d, addr, next((v[0] for level, kind, v in extra if level == socket.IPPROTO_IP and kind in (socket.IP_TOS, socket.IP_RECVTOS)), None)
+
+
 class Media:
     def __init__(self, host: str, media: dict):
         self.key = b64d(media["key"])
@@ -225,6 +240,7 @@ class Media:
         self.addr = (host, media["port"])
         self.sock = socket.socket(socket.AF_INET6 if ":" in host else socket.AF_INET, socket.SOCK_DGRAM)
         self.sock.settimeout(0.002)
+        self.tos = want_tos(self.sock)
         self.seq = 0
         self.rx_seen = set()
         self.aead = ChaCha20Poly1305(self.key)
@@ -241,7 +257,11 @@ class Media:
         out = []
         while True:
             try:
-                d, _ = self.sock.recvfrom(2000)
+                if isinstance(self.sock, socket.socket):
+                    d, _, tos = recv_tos(self.sock)
+                    self.tos.add(tos)
+                else:
+                    d, _ = self.sock.recvfrom(2000)
             except (socket.timeout, BlockingIOError):
                 return out
             ptype, session, seq = struct.unpack(">BII", d[:9])

@@ -1,4 +1,7 @@
-"""G.711 mu-law helpers and the 20 ms clock shared by every line."""
+"""Sound as this program handles it, 20 ms at a time in 16-bit linear samples at 16 kHz, and the clock shared by every line.
+
+That is what a wideband line and the model have. Where the other end knows only G.711 at 8 kHz, the sound is converted on the way in and out
+(`Resampler`, `expand`, `compress`), so that nothing in between depends on the codec of a call."""
 
 from __future__ import annotations
 
@@ -8,12 +11,15 @@ import math
 import operator
 import struct
 import time
+from array import array
 from collections import deque
 from pathlib import Path
 
-FRAME = 160  # 20 ms at 8 kHz, one byte per sample
+RATE = 16000
 FRAME_S = 0.02
-SILENCE = b"\xff" * FRAME
+SAMPLES = 320  # in 20 ms
+FRAME = 2 * SAMPLES  # bytes, little-endian
+SILENCE = bytes(FRAME)
 
 
 def _decode(b: int) -> int:
@@ -23,8 +29,7 @@ def _decode(b: int) -> int:
 
 
 ULAW = [_decode(b) for b in range(256)]
-_ABS = [abs(v) for v in ULAW]
-_RINGBACK = [tuple([f(2 * math.pi * hz * i / 8000) for i in range(FRAME)] for f in (math.cos, math.sin)) for hz in (350, 400, 450, 500)]
+_RINGBACK = [tuple([f(2 * math.pi * hz * i / RATE) for i in range(SAMPLES)] for f in (math.cos, math.sin)) for hz in (350, 400, 450, 500)]
 
 
 _CODES = sorted(range(256), key=lambda c: ULAW[c])
@@ -32,21 +37,92 @@ _STEPS = [(ULAW[a] + ULAW[b]) / 2 for a, b in zip(_CODES, _CODES[1:])]
 _ENCODE = bytes(_CODES[bisect.bisect(_STEPS, v)] for v in range(-32768, 32768, 4))
 
 
+def linear(samples) -> bytes:
+    """Numbers as 16-bit samples, cut off where they do not fit."""
+    return array("h", [-32768 if v < -32768 else 32767 if v > 32767 else v for v in samples]).tobytes()
+
+
+def expand(data: bytes) -> bytes:
+    """G.711 mu-law to linear samples, at the rate it has."""
+    return array("h", map(ULAW.__getitem__, data)).tobytes()
+
+
+def compress(frame: bytes) -> bytes:
+    """Linear samples to G.711 mu-law, at the rate they have."""
+    return bytes([_ENCODE[(v + 32768) >> 2] for v in memoryview(frame).cast("h")])
+
+
+def swap(data: bytes) -> bytes:
+    """Between the byte order of this program and that of RTP (L16)."""
+    samples = array("h", data)
+    samples.byteswap()
+    return samples.tobytes()
+
+
+class Resampler:
+    """Another sample rate, `up`/`down` times the old one, for a stream that comes in pieces of any length: the joints are not heard and no
+    sample is gained or lost. `cutoff` in Hz: what is above it is taken out, for at the lower rate it would come back as another tone."""
+
+    ONE = 1 << 15
+
+    def __init__(self, up: int, down: int, rate: int, cutoff: float, taps: int):
+        """`rate`: of the input. `taps`: how many input samples make an output sample. The delay is half of them."""
+        n, middle, beta = taps * up, (taps * up - 1) / 2, 5.65  # a Kaiser window, 60 dB
+        def bessel(x: float) -> float:
+            return sum(((x / 2) ** k / math.factorial(k)) ** 2 for k in range(25))
+        def tap(i: int) -> float:
+            x = 2 * math.pi * cutoff / (rate * up) * (i - middle)
+            return (math.sin(x) / x if x else 1.0) * bessel(beta * math.sqrt(1 - ((i - middle) / (middle + 1)) ** 2))
+        self._up, self._down, self._taps, self._bank = up, down, taps, []
+        for phase in range(up):  # for each place that an output sample can have between two input samples
+            part = [tap(i) for i in range(phase, n, up)][::-1]
+            whole = [round(v / sum(part) * self.ONE) for v in part]
+            whole[whole.index(max(whole))] += self.ONE - sum(whole)  # a constant stays exactly what it is
+            self._bank.append(whole)
+        self.reset()
+
+    def reset(self) -> None:
+        self._tail, self._at = array("h", bytes(2 * (self._taps - 1))), 0
+
+    def __call__(self, data: bytes) -> bytes:
+        x, up, down, taps, bank, half = self._tail + array("h", data), self._up, self._down, self._taps, self._bank, self.ONE >> 1
+        end = (len(x) - taps + 1) * up
+        steps = range(self._at, end, down)
+        if any(x):
+            out = linear([(math.sumprod(bank[p % up], x[p // up:p // up + taps]) + half) >> 15 for p in steps])
+        else:
+            out = bytes(2 * len(steps))  # a pause costs nothing
+        self._at += len(steps) * down - end
+        self._tail = x[len(x) - taps + 1:]
+        return out
+
+
+def from_narrow() -> Resampler:
+    """8 kHz to ours, 2 ms later."""
+    return Resampler(2, 1, RATE // 2, 4000, 32)
+
+
+def to_narrow() -> Resampler:
+    """Ours to 8 kHz, 2.5 ms later."""
+    return Resampler(1, 2, RATE, 3700, 80)
+
+
 def mix(a: bytes, b: bytes) -> bytes:
     """Two frames as one, for somebody who listens to both sides."""
     if a == SILENCE or b == SILENCE:
         return b if a == SILENCE else a
-    return bytes(_ENCODE[(max(-32768, min(32767, ULAW[x] + ULAW[y])) + 32768) >> 2] for x, y in zip(a, b))
+    return linear(map(operator.add, memoryview(a).cast("h"), memoryview(b).cast("h")))
 
 
-def louder(gain: float) -> bytes:
-    """A table for `frame.translate()` that amplifies mu-law audio."""
-    return bytes(min(range(256), key=lambda c: abs(ULAW[c] - v * gain)) for v in ULAW)
+def louder(data: bytes, gain: float) -> bytes:
+    return linear([round(v * gain) for v in memoryview(data).cast("h")])
 
 
 def level(frame: bytes) -> float:
-    """Mean absolute amplitude; speech is in the hundreds or more, silence near 0."""
-    return sum(_ABS[b] for b in frame) / len(frame) if frame else 0.0
+    """Mean absolute amplitude; speech is in the hundreds or more, silence near 0. Each two neighbours count as one: that leaves out most of
+    what only a wideband line carries, hiss above all, so the same sound has the same level with either codec."""
+    x = memoryview(frame).cast("h").tolist()
+    return sum(map(abs, map(operator.add, x[::2], x[1::2]))) / len(x) if x else 0.0
 
 
 class Loudness:
@@ -55,7 +131,7 @@ class Loudness:
     WANTED, SOUND = 1500, 100  # mean amplitude of a voice; anything below is a pause
     OVER_NOISE = 6  # a voice is so much louder than the room behind it
     MOST = 8000  # beyond it the peaks are cut off
-    STEPS = [bytes(_ENCODE[(max(-32768, min(32767, round(v * 2 ** (i / 4)))) + 32768) >> 2] for v in ULAW) for i in range(9)]  # up to 12 dB
+    STEPS = 8  # of 1.5 dB: up to 12 dB
 
     def __init__(self):
         self._voice, self._noise, self._step, self._since = 0.0, 0.0, 0, 0
@@ -65,7 +141,7 @@ class Loudness:
         self._noise = min(now, self._noise * 1.01 + 0.1)  # the quietest of the last seconds
         if now > max(self.SOUND, self.OVER_NOISE * self._noise):
             self._voice += (now - self._voice) * (0.02 if now > self._voice else 0.01) if self._voice else now
-            wanted = min(len(self.STEPS) - 1, max(0, int(4 * math.log2(self.WANTED / self._voice))))
+            wanted = min(self.STEPS, max(0, int(4 * math.log2(self.WANTED / self._voice))))
             self._since += 1
             if wanted < self._step:
                 self._step, self._since = wanted, 0
@@ -73,7 +149,36 @@ class Loudness:
                 self._step, self._since = self._step + 1, 0
             while self._step and now * 2 ** (self._step / 4) > self.MOST:  # somebody loud after somebody faint
                 self._step -= 1
-        return frame.translate(self.STEPS[self._step]) if self._step else frame
+        return louder(frame, 2 ** (self._step / 4)) if self._step else frame
+
+
+class Handset:
+    """Takes the boom out of the model's voice. Measured against people on the same line, it has some 8 dB too much below 300 Hz,
+    as a voice does that never went through a telephone. The rest is raised a little, so that it stays as loud."""
+
+    CORNER, CUT, RAISE = 300, -8.0, 2.0  # Hz, dB, dB
+
+    def __init__(self):
+        a, w = 10 ** (self.CUT / 40), 2 * math.pi * self.CORNER / RATE  # a low shelf, after the Audio EQ Cookbook
+        c, k = math.cos(w), 2 * math.sqrt(a) * math.sin(w) / math.sqrt(2)
+        a0 = (a + 1) + (a - 1) * c + k
+        gain = 10 ** (self.RAISE / 20) / a0
+        self._b = a * ((a + 1) - (a - 1) * c + k) * gain, 2 * a * ((a - 1) - (a + 1) * c) * gain, a * ((a + 1) - (a - 1) * c - k) * gain
+        self._a = -2 * ((a - 1) + (a + 1) * c) / a0, ((a + 1) + (a - 1) * c - k) / a0
+        self._z = 0.0, 0.0
+
+    def __call__(self, frame: bytes) -> bytes:
+        (z1, z2), (b0, b1, b2), (a1, a2) = self._z, self._b, self._a
+        if frame == SILENCE and abs(z1) + abs(z2) < 8:
+            self._z = 0.0, 0.0
+            return frame
+        out = []
+        for x in memoryview(frame).cast("h"):
+            y = b0 * x + z1
+            z1, z2 = b1 * x - a1 * y + z2, b2 * x - a2 * y
+            out.append(round(y))
+        self._z = z1, z2
+        return linear(out)
 
 
 class SpeechDetector:
@@ -87,14 +192,18 @@ class SpeechDetector:
         self._recent = deque(maxlen=self.WINDOW)
 
     def heard(self, frame: bytes) -> bool:
-        self._recent.append(level(frame) > 250 and self._tone_share(frame) < 0.6)
+        self._recent.append(level(frame) > 250 and not self.is_tone(frame))
         return sum(self._recent) >= self.NEED
+
+    @classmethod
+    def is_tone(cls, frame: bytes) -> bool:
+        return cls._tone_share(frame) >= 0.6
 
     @staticmethod
     def _tone_share(frame: bytes) -> float:
-        x = [ULAW[b] for b in frame]
-        tones = sum(sum(map(operator.mul, x, c)) ** 2 + sum(map(operator.mul, x, s)) ** 2 for c, s in _RINGBACK)
-        return 2 * tones / (len(x) * sum(v * v for v in x) or 1)
+        x = memoryview(frame).cast("h").tolist()
+        tones = sum(math.sumprod(x, c) ** 2 + math.sumprod(x, s) ** 2 for c, s in _RINGBACK)
+        return 2 * tones / (len(x) * math.sumprod(x, x) or 1)
 
 
 class FrameQueue:
@@ -114,7 +223,7 @@ class FrameQueue:
             return None
         frame = bytes(self._buf[:FRAME])
         del self._buf[:FRAME]
-        return frame.ljust(FRAME, b"\xff")
+        return frame.ljust(FRAME, b"\0")
 
     def clear(self) -> None:
         self._buf.clear()
@@ -137,7 +246,7 @@ async def ticks():
 
 
 class Recorder:
-    """Stereo mu-law WAV: the other party on the left, the assistant on the right."""
+    """Stereo mu-law WAV at 16 kHz: the other party on the left, the assistant on the right."""
 
     def __init__(self, path: Path):
         path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -149,14 +258,14 @@ class Recorder:
     def _header(self) -> None:
         self._f.seek(0)
         self._f.write(
-            b"RIFF" + struct.pack("<I", 50 + self._n) + b"WAVEfmt " + struct.pack("<IHHIIHHH", 18, 7, 2, 8000, 16000, 2, 8, 0)
+            b"RIFF" + struct.pack("<I", 50 + self._n) + b"WAVEfmt " + struct.pack("<IHHIIHHH", 18, 7, 2, RATE, 2 * RATE, 2, 8, 0)
             + b"fact" + struct.pack("<II", 4, self._n // 2) + b"data" + struct.pack("<I", self._n)
         )
 
     def write(self, left: bytes, right: bytes) -> None:
-        out = bytearray(2 * len(left))
-        out[0::2] = left
-        out[1::2] = right
+        out = bytearray(len(left))
+        out[0::2] = compress(left)
+        out[1::2] = compress(right)
         self._f.write(out)
         self._n += len(out)
 
@@ -166,7 +275,7 @@ class Recorder:
 
 
 class JitterBuffer:
-    """RTP payloads reordered by sequence number, with a small fixed delay."""
+    """Frames of linear samples reordered by the sequence number of their packets, with a small fixed delay."""
 
     WINDOW = 200  # packets; a bigger jump either way means the sender restarted its numbering
 

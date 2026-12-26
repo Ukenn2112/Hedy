@@ -1,4 +1,4 @@
-"""One GPT-Live session over WebSocket, with G.711 mu-law audio both ways."""
+"""One GPT-Live session over WebSocket, with linear audio at 16 kHz both ways, or G.711 where the way is narrow."""
 
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ from functools import cache
 
 from openai import AsyncOpenAI
 
-from .audio import FRAME, SILENCE, level, louder
+from .audio import FRAME, RATE, SILENCE, compress, expand, from_narrow, level, louder, to_narrow
 
 log = logging.getLogger("hedy.live")
 START_TIMEOUT = 15
@@ -22,6 +22,7 @@ AUDIO_TIMEOUT = 4.0  # the model streams even its silence, so a gap means a dead
 DOUBT = 0.8  # after such a gap, see whether the home line still reaches the model
 ANSWERS = 1.0  # how long the model's host may take for that
 DETOUR_BATCH = 5  # frames in one message on the detour: a slow line, and each message has its overhead
+WIDE, NARROW = {"type": "audio/pcm", "rate": RATE}, {"type": "audio/pcmu", "rate": 8000}  # 340 and 85 kbit/s each way, in Base64
 
 
 def chunks(text: str) -> list[str]:
@@ -124,7 +125,7 @@ class Live:
 
     def __init__(self, client: AsyncOpenAI, session: dict, on_event: Callable[[dict], None], gain: float = 1.0, detour: str = "", within: float = START_TIMEOUT, home: bool = True):
         self._client, self._session, self._on_event = client, session, on_event
-        self._louder = louder(gain) if gain != 1 else None  # None leaves the bytes as they are
+        self._gain = gain
         self._out: asyncio.Queue[dict] = asyncio.Queue(maxsize=500)
         self._tasks: list[asyncio.Task] = []
         self._finalized = asyncio.Event()
@@ -138,6 +139,8 @@ class Live:
         self._try_home, self.home_dead = home, False
         self._doubting: asyncio.Task | None = None
         self._batch: list[bytes] = []
+        self._rest = b""  # half a sample, if a piece of the model's sound ends with one
+        self._up, self._down = from_narrow(), to_narrow()  # for the detour
 
     async def _home(self) -> bool:
         url = self._client.base_url
@@ -158,7 +161,8 @@ class Live:
                 way = await self._way()
                 self._cm = self._client.live.connect(**({"websocket_connection_options": way} if way else {}))
                 self._conn = await self._cm.__aenter__()
-                await self._conn.send({"type": "session.start", "event_id": "start", "session": self._session})
+                audio = self._session.get("audio", {}) | {"format": NARROW if self.detoured else WIDE}  # a mobile line may not carry more
+                await self._conn.send({"type": "session.start", "event_id": "start", "session": self._session | {"audio": audio}})
                 async for event in self._conn:
                     d = event.model_dump()
                     if d["type"] == "session.started":
@@ -199,7 +203,7 @@ class Live:
                 kind = d["type"]
                 if kind == "session.output_audio.delta":
                     self._heard = time.monotonic()
-                    self.play.put(base64.b64decode(d["delta"]).translate(self._louder))
+                    self.play.put(self._decoded(base64.b64decode(d["delta"])))
                     continue
                 if kind == "session.closed":
                     self.seconds = (d.get("usage") or {}).get("seconds") or self.seconds
@@ -213,6 +217,15 @@ class Live:
         except Exception as e:
             why = f"{type(e).__name__}: {e}"
         self._fail(why)
+
+    def _decoded(self, data: bytes) -> bytes:
+        if self.detoured:
+            data = self._up(expand(data))
+        else:
+            data = self._rest + data
+            whole = len(data) & ~1
+            data, self._rest = data[:whole], data[whole:]
+        return data if self._gain == 1 else louder(data, self._gain)
 
     async def _send(self) -> None:
         try:
@@ -233,7 +246,7 @@ class Live:
             self._fail("no audio from the model")
         elif gap > DOUBT and self._detour and not (self.detoured or self.lost.done()) and (self._doubting is None or self._doubting.done()):
             self._doubting = asyncio.create_task(self._doubt())
-        self._batch.append(frame)
+        self._batch.append(compress(self._down(frame)) if self.detoured else frame)
         if len(self._batch) >= (DETOUR_BATCH if self.detoured else 1):
             self.send({"type": "session.input_audio.append", "audio": base64.b64encode(b"".join(self._batch)).decode()})
             self._batch.clear()

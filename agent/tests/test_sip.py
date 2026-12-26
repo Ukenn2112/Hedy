@@ -6,11 +6,11 @@ import struct
 
 import pytest
 
-from hedy_agent.audio import FRAME, SILENCE, FrameQueue, JitterBuffer, Recorder, level
+from hedy_agent.audio import FRAME, SAMPLES, SILENCE, FrameQueue, JitterBuffer, Recorder, compress, level, linear, mix
 from hedy_agent.sip import Message, SipError, SipPhone, md5, param
 
 PASSWORD = "s3cret;pw"
-TONE = bytes([0x00, 0x80]) * (FRAME // 2)
+TONE = linear([20000] * 8 + [-20000] * 8) * (SAMPLES // 16)
 
 
 class Pbx(asyncio.DatagramProtocol):
@@ -216,18 +216,20 @@ def test_jitter_buffer_follows_a_restarted_sender_and_bursts():
 def test_recording_is_a_valid_private_stereo_wav(tmp_path):
     path = tmp_path / "calls" / "x.wav"
     r = Recorder(path)
-    r.write(b"\x01" * FRAME, b"\x02" * FRAME)
+    left, right = linear([1000, -9] * (SAMPLES // 2)), linear([-7000] * SAMPLES)
+    r.write(left, right)
     r.close()
     raw = path.read_bytes()
     assert struct.unpack_from("<I", raw, 4)[0] == len(raw) - 8
-    assert raw[-2 * FRAME:] == b"\x01\x02" * FRAME and raw[-2 * FRAME - 8 : -2 * FRAME - 4] == b"data"
+    assert raw[-2 * SAMPLES::2] == compress(left) and raw[-2 * SAMPLES + 1::2] == compress(right) and raw[-2 * SAMPLES - 8 : -2 * SAMPLES - 4] == b"data"
+    assert struct.unpack_from("<HHIIHH", raw, 20) == (7, 2, 16000, 32000, 2, 8)
     assert path.stat().st_mode & 0o077 == 0
 
 
 def test_frame_queue_and_level():
     q = FrameQueue(limit=2)
-    q.put(b"\x00" * 100)
-    assert len(q) == 1 and q.get() == b"\x00" * 100 + b"\xff" * 60 and q.get() is None
+    q.put(b"\x01" * 100)
+    assert len(q) == 1 and q.get() == b"\x01" * 100 + bytes(FRAME - 100) and q.get() is None
     q.put(b"\x01" * FRAME + b"\x02" * FRAME * 2)
     assert q.get() == b"\x02" * FRAME
     assert level(SILENCE) == 0 and level(TONE) > 10000
@@ -357,9 +359,9 @@ async def test_the_owner_calls_in():
     await asyncio.sleep(0.05)
     assert len(lines) == 1 and lines[0].answered.is_set() and lines[0]._ok == ""
     for _ in range(10):
-        lines[0].write(b"\x33" * 160)
+        lines[0].write(TONE)
         await asyncio.sleep(0.01)
-    assert lines[0].read() == b"\x33" * 160  # the echo of the exchange
+    assert level(lines[0].read()) + level(lines[0].read()) > 20000  # the echo of the exchange
     hanging = asyncio.create_task(lines[0].hangup())
     bye = await pbx.wait(lambda m: m.method == "BYE")
     assert bye.get("to") == '"H" <sip:hedy@pbx>;tag=h' and param(bye.get("from"), "tag") == param(ok.get("to"), "tag")
@@ -373,11 +375,9 @@ async def test_the_owner_calls_in():
 
 
 def test_two_sides_in_one_frame():
-    from hedy_agent.audio import SILENCE, ULAW, mix
-    a, b = bytes([0x12]) * 160, bytes([0x9F]) * 160
+    a, b = linear([700, -30000] * (SAMPLES // 2)), linear([-9, -5000] * (SAMPLES // 2))
     assert mix(a, SILENCE) == a and mix(SILENCE, b) == b
-    assert abs(ULAW[mix(a, b)[0]] - (ULAW[0x12] + ULAW[0x9F])) <= 512
-    assert ULAW[mix(bytes([0]) * 160, bytes([0]) * 160)[0]] == min(ULAW)  # no wrap-around
+    assert mix(a, b) == linear([691, -32768] * (SAMPLES // 2))  # no wrap-around
 
 
 def invite(pbx, call_id, frm='"H" <sip:hedy@pbx>;tag=h'):

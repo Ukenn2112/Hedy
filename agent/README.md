@@ -90,11 +90,12 @@ Without an answer in 90 seconds it tells them you will call back.
 | `text.py` | researches and plans the call, translates, sums up, works out what to remember |
 | `profile.py` | what it knows about you, and who may see it |
 | `voices.py` | the voices: two of GPT-Live's own for Japanese, four made from a description |
-| `sip.py`, `audio.py` | the SIP phone, RTP, key tones, jitter buffer |
-| `live.py` | one GPT-Live session, G.711 both ways, without transcoding |
+| `sip.py`, `audio.py` | the SIP phone, RTP (L16 at 16 kHz, or PCMU if the PBX has no more), key tones, jitter buffer, resampling |
+| `live.py` | one GPT-Live session, linear audio at 16 kHz both ways; G.711 on the detour over a mobile line |
 | `call.py` | connects the two, passes on your input, replaces a lost session mid-call |
 | `rules.py` | when to nudge the model and when to hang up |
 | `turn.py` | whose turn it is: holds back what the model says while the callee still has the floor |
+| `pace.py` | when it is heard: between the callee's words, never over them |
 | `sim.py` | a second model that plays the callee |
 | `desk.py` | keeps the calls and does what the app asks (`docs/protocol.md` §9) |
 | `gateway.py` | the encrypted connection to hedy-gateway |
@@ -107,6 +108,10 @@ itself as an AI, was that the final goodbye, does the callee still want somethin
 Not everything that the callee says needs a reply. The same triggers also tell, within half a second, whether they are
 still explaining, think aloud or have asked to wait. Until they are through, `turn.py` does not play what the model
 begins to say, short yeses apart, and drops it if they go on.
+
+What is to be said goes through `pace.py` last. It waits until the callee has been quiet for a moment, leaves a beat after each
+piece for their yes, gives way if both begin at once, and stops when they take the floor; the model is told what they did not hear.
+Sound without words, such as a radio or typing, does not count as somebody speaking.
 
 Once the owner has been on the line, or has not come, the session takes almost anything for another wish to speak with them, because the first one
 is still in its context. From then on a wish makes the phone ring only if a second look at no more than the words since then agrees (about 0.3 s).

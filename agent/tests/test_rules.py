@@ -110,7 +110,7 @@ def test_a_disclosure_to_a_recording_does_not_count():
     r.key_pressed()
     r.callee_words(20, 3)
     r.judge_callee(20, 3, "person", 0.9)
-    assert run(r, 20, 30) == []  # the assistant has not spoken to this person yet
+    assert run(r, 20, 30) == [(near(20.2), ("nudge", "greeted"))]  # the assistant has not spoken to this person yet
     r.heard_assistant(30)
     assert run(r, 30, 37) == [(near(35), ("nudge", "disclose"))]
     r = talking(who="person", disclosed=1)
@@ -628,3 +628,117 @@ def test_nobody_hangs_up_on_a_thought():
     assert r.tick(8) is None
     r.floor = False
     assert r.tick(8.1) == ("hangup", "finished")
+
+
+# ---- the greeting ----
+
+
+def picked_up(who="person", seconds=1.5):
+    r = Rules(max_seconds=300)
+    r.connect(0)
+    assert run(r, 0.5, 0.5 + seconds, each=r.heard_callee) == []
+    r.callee_words(0.5 + seconds, 1)
+    r.judge_callee(0.6 + seconds, 1, who, 1)
+    return r
+
+
+def greetings(r, start, end, **more):
+    return [t for t, what in run(r, start, end, **more) if what == ("nudge", "greeted")]
+
+
+def test_it_is_told_to_begin_once_a_person_has_greeted():
+    assert greetings(picked_up(), 2.1, 3) == [near(2.2)]
+    assert greetings(picked_up("menu"), 2.1, 9) == greetings(picked_up("voicemail"), 2.1, 9) == []
+    r = picked_up()
+    r.saying = True  # it has begun by itself
+    assert greetings(r, 2.1, 3) == []
+    r = picked_up()
+    r.heard_assistant(2.1)
+    assert greetings(r, 2.1, 9) == []
+
+
+def test_after_an_announcement_it_does_not_wait_for_the_judge():
+    r = picked_up("announcement")
+    assert greetings(r, 2.1, 5) == []  # that was the announcement itself
+    assert greetings(r, 5, 5.5, each=r.heard_callee) == [] and greetings(r, 5.5, 8) == []  # a click, or a first syllable
+    assert greetings(r, 10, 12, each=r.heard_callee) == []
+    assert greetings(r, 12, 14) == [near(12.2)]
+    r.callee_words(12.6, 2)
+    r.judge_callee(12.7, 2, "person", 1)  # the judge says so, too, and it has been told already
+    assert greetings(r, 14, 20) == []
+    assert greetings(r, 20, 21, each=r.heard_callee) == [] and greetings(r, 21, 25) == [near(21.2)]  # but it has not begun, and they ask again
+
+
+def test_what_was_not_heard_was_not_said():
+    r = talking(who="person", disclosed=1)
+    r.judge_assistant(3, 8, 1, 0, 0)
+    r.unsaid(range(7, 9))
+    assert r.disclosed  # it was in what they have heard before
+    r = picked_up()
+    r.heard_assistant(3)
+    r.judge_assistant(3, 4, 1, 1, 0)
+    r.unsaid(range(4, 6), goodbye=False)
+    assert not r.disclosed and r.goodbye
+    r.unsaid(range(4, 6))
+    assert not r.goodbye
+    r.judge_assistant(4, 5, 1, 1, 0)  # a score that comes late
+    assert not r.disclosed and not r.goodbye
+    r.judge_assistant(5, 6, 1, 0, 0)
+    assert r.disclosed
+
+
+def test_a_queue_is_not_greeted_again_and_again():
+    r, told = picked_up("announcement"), []
+    for start in range(20, 200, 20):
+        told += greetings(r, start, start + 5, each=r.heard_callee) + greetings(r, start + 5, start + 20)
+    assert len(told) == 2
+
+
+def test_a_tone_is_no_greeting():
+    r = picked_up("hold")
+    assert greetings(r, 10, 12, each=lambda now: r.heard_callee(now, tone=True)) == greetings(r, 12, 14) == []
+
+
+def test_a_greeting_that_sounded_like_a_recording_is_not_answered_twice():
+    for spoken, again in ((3, 0), (0, 1)):
+        r = picked_up("announcement")
+        assert greetings(r, 10, 12, each=r.heard_callee) == [] and len(greetings(r, 12, 14)) == 1
+        run(r, 14, 14 + spoken, each=lambda now: r.heard_assistant(now, 0.1))
+        run(r, 18, 18.4, each=r.heard_callee)
+        r.callee_words(18.4, 5)
+        r.judge_callee(18.5, 5, "person", 1)
+        assert len(greetings(r, 18.5, 25)) == again
+
+
+def test_who_asks_to_wait_is_not_greeted():
+    r = picked_up()
+    r.judge_callee(2.1, 1, "person", 0.2, 0.9)
+    assert greetings(r, 2.1, 20) == []
+
+
+def test_somebody_new_after_the_hold_is_told_who_calls():
+    r = picked_up("hold")
+    r.judge_assistant(3, 2, 1, 0, 0)
+    assert not r.disclosed
+    r.callee_words(20, 5)
+    r.judge_callee(20, 5, "person", 1)
+    r.heard_assistant(21)
+    assert ("nudge", "disclose") in [what for _, what in run(r, 21, 30)]
+
+
+def test_the_owner_has_done_the_greeting():
+    r = picked_up()
+    r.hand_over()
+    r.back(30, 20, heard=True)
+    r.callee_words(33, 2)
+    r.judge_callee(33.2, 2, "person", 0, 0)
+    assert greetings(r, 34, 60) == []
+
+
+def test_what_waits_to_be_said_counts_as_speech():
+    r = talking(who="person", disclosed=1)
+    r.judge_assistant(3, 9, 0.9, 0.95, 0)  # a goodbye
+    r.saying = True
+    assert run(r, 3, 12) == []
+    r.saying = False
+    assert run(r, 12, 13) == [(near(12), ("hangup", "finished"))]

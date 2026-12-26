@@ -1,4 +1,4 @@
-/* hedy-gateway: media bridge between the app (protocol §3) and the PBX (RTP PCMU). */
+/* hedy-gateway: media bridge between the app (protocol §3) and the PBX (RTP with L16 at 16 kHz or PCMU at 8 kHz). */
 #include "gw.h"
 
 #include <arpa/inet.h>
@@ -21,8 +21,17 @@
 #define MAX_OPUS 400
 #define APP_BITRATE 20000
 #define APP_BITRATE_LOW 10000
+/* At 16 kHz, without FEC, which the app cannot use: it would take a fifth of the bits, and at 20 kbit/s Opus gives up
+ * all sound above 6 kHz for it. Below 12 kbit/s it gives up everything above 4 kHz. */
+#define APP_BITRATE_WIDE 24000
+#define APP_BITRATE_WIDE_LOW 12000
 #define LOW_FOR_MS 20000
 #define APP_FRAME (MEDIA_RATE / 1000 * FRAME_MS) /* timestamp units per frame (320) */
+#define NARROW 8000 /* PCMU */
+#define WIDE 16000  /* L16 */
+#define SAMPLES(rate) ((rate) / 1000 * FRAME_MS)
+#define MAX_SAMPLES SAMPLES(WIDE)
+#define TE_FRAME SAMPLES(8000) /* telephone-event/8000, whatever the audio's rate */
 
 struct jb_slot {
 	bool have;
@@ -46,8 +55,9 @@ static struct {
 	uint64_t rx_win;
 	bool rx_any;
 	uint32_t tx_ts;
-	OpusEncoder *enc;
-	OpusDecoder *dec;
+	OpusEncoder *enc; /* at the rate of what the PBX sends */
+	OpusDecoder *dec; /* at the rate of what it is sent */
+	int enc_rate, dec_rate;
 	/* jitter buffer app -> PBX */
 	struct jb_slot jb[JB_SLOTS];
 	bool jb_started;
@@ -73,6 +83,7 @@ static struct {
 	uint32_t pbx_rx_ssrc, pbx_rx_ts;
 	uint16_t pbx_rx_seq;
 	int te_pt;
+	int l16_pt; /* the PBX's payload type for L16/16000, <0: PCMU */
 	/* DTMF (RFC 4733) */
 	char dtmf[64];
 	int dtmf_len, dtmf_pos;
@@ -83,13 +94,13 @@ static struct {
 	unsigned stretched, shrunk, peak_wait;
 	unsigned pbx_gaps, pbx_gap_max_ms; /* pauses in the PBX's stream (DTX, announcements) */
 	/* Diagnostics: with /tmp/hedy-capture present when a call starts, the PBX's
-	 * audio (8 kHz s16le) and one line per packet (arrival ms, RTP seq, ts). */
+	 * audio (s16le) and one line per packet (arrival ms, RTP seq, ts, SSRC, bytes, sample rate). */
 	FILE *cap_pcm, *cap_log;
 	int64_t cap_t0;
 	int64_t last_app; /* last authenticated packet from the app */
 	int64_t last_to_app; /* last packet of any kind sent to the app */
 	uint32_t keepalive_id;
-	int rate;
+	int bitrate;
 	int64_t next_rate, low_until;
 } M;
 
@@ -119,6 +130,50 @@ int16_t ulaw_to_pcm(uint8_t u)
 	int t = ((u & 0x0f) << 3) + 0x84;
 	t <<= (u & 0x70) >> 4;
 	return (int16_t)((u & 0x80) ? 0x84 - t : t - 0x84);
+}
+
+/* ---- Opus, at the sample rate of the PBX's codec ---- */
+
+static int target_bitrate(int64_t now)
+{
+	if (M.enc_rate == WIDE)
+		return now < M.low_until ? APP_BITRATE_WIDE_LOW : APP_BITRATE_WIDE;
+	return now < M.low_until ? APP_BITRATE_LOW : APP_BITRATE;
+}
+
+static bool encoder_rate(int rate)
+{
+	if (rate == M.enc_rate)
+		return true;
+	int err;
+	OpusEncoder *enc = opus_encoder_create(rate, 1, OPUS_APPLICATION_VOIP, &err);
+	if (!enc)
+		return false;
+	if (M.enc)
+		opus_encoder_destroy(M.enc);
+	M.enc = enc;
+	M.enc_rate = rate;
+	M.bitrate = target_bitrate(now_ms());
+	opus_encoder_ctl(enc, OPUS_SET_BITRATE(M.bitrate));
+	opus_encoder_ctl(enc, OPUS_SET_INBAND_FEC(rate == NARROW));
+	opus_encoder_ctl(enc, OPUS_SET_PACKET_LOSS_PERC(10));
+	opus_encoder_ctl(enc, OPUS_SET_COMPLEXITY(5));
+	return true;
+}
+
+static bool decoder_rate(int rate)
+{
+	if (rate == M.dec_rate)
+		return true;
+	int err;
+	OpusDecoder *dec = opus_decoder_create(rate, 1, &err);
+	if (!dec)
+		return false;
+	if (M.dec)
+		opus_decoder_destroy(M.dec);
+	M.dec = dec;
+	M.dec_rate = rate;
+	return true;
 }
 
 /* ---- app side ---- */
@@ -365,7 +420,9 @@ static void rtp_send(uint8_t pt, bool marker, uint32_t ts, const uint8_t *payloa
 {
 	if (!M.have_pbx)
 		return;
-	uint8_t pkt[12 + 400];
+	uint8_t pkt[12 + 2 * MAX_SAMPLES];
+	if (len > sizeof pkt - 12)
+		return;
 	pkt[0] = 0x80;
 	pkt[1] = (uint8_t)((marker ? 0x80 : 0) | (pt & 0x7f));
 	uint16_t seq = M.rtp_seq++;
@@ -382,6 +439,17 @@ static void rtp_send(uint8_t pt, bool marker, uint32_t ts, const uint8_t *payloa
 	memcpy(pkt + 12, payload, len);
 	if (sendto(rtp_fd, pkt, 12 + len, 0, (struct sockaddr *)&M.pbx, M.pbxlen) > 0)
 		M.pbx_tx++;
+}
+
+/* Sample rate of a payload type, 0 if it is not audio. A PBX that has agreed to both codecs may send either.
+ * It should use the number of our offer, and some use that of their answer. */
+static int rtp_rate(int pt)
+{
+	if (pt == 0)
+		return NARROW;
+	if (M.have_pbx && (M.l16_pt < 0 || pt == M.te_pt))
+		return 0;
+	return pt == L16_PT || (M.have_pbx && pt == M.l16_pt) ? WIDE : 0;
 }
 
 static void on_rtp(int fd, short rev, void *arg)
@@ -419,9 +487,15 @@ static void on_rtp(int fd, short rev, void *arg)
 				continue;
 			plen -= pad;
 		}
-		int pt = pkt[1] & 0x7f;
-		if (pt != 0)
+		int rate = rtp_rate(pkt[1] & 0x7f);
+		if (!rate)
 			continue; /* telephone-event or comfort noise from the PBX: ignore */
+		if (rate != M.enc_rate) { /* its timestamps count differently from here on */
+			if (!encoder_rate(rate))
+				continue;
+			M.pbx_rx_valid = false;
+		}
+		uint32_t frame = (uint32_t)SAMPLES(rate);
 		uint16_t seq = (uint16_t)(pkt[2] << 8 | pkt[3]);
 		uint32_t rts = (uint32_t)pkt[4] << 24 | (uint32_t)pkt[5] << 16 | (uint32_t)pkt[6] << 8 | pkt[7];
 		uint32_t ssrc = (uint32_t)pkt[8] << 24 | (uint32_t)pkt[9] << 16 | (uint32_t)pkt[10] << 8 | pkt[11];
@@ -434,7 +508,7 @@ static void on_rtp(int fd, short rev, void *arg)
 			if (seq == M.pbx_rx_seq)
 				continue; /* duplicate */
 			int32_t d = (int32_t)(rts - M.pbx_rx_ts);
-			uint32_t frames = d > 0 ? ((uint32_t)d + PBX_FRAME / 2) / PBX_FRAME : 0;
+			uint32_t frames = d > 0 ? ((uint32_t)d + frame / 2) / frame : 0;
 			if (frames > 1 && frames <= 15000) { /* up to 5 min; else a restart */
 				step = frames;
 				M.pbx_gaps++;
@@ -448,18 +522,20 @@ static void on_rtp(int fd, short rev, void *arg)
 		M.pbx_rx_seq = seq;
 		M.pbx_rx++;
 		if (M.cap_log)
-			fprintf(M.cap_log, "%lld %u %u %u %zu\n", (long long)(now_ms() - M.cap_t0), seq, rts, ssrc, plen);
+			fprintf(M.cap_log, "%lld %u %u %u %zu %d\n", (long long)(now_ms() - M.cap_t0), seq, rts, ssrc, plen, rate);
 		int16_t pcm[960];
-		size_t samples = plen > 960 ? 960 : plen;
+		size_t samples = rate == WIDE ? plen / 2 : plen;
+		if (samples > 960)
+			samples = 960;
 		for (size_t i = 0; i < samples; i++)
-			pcm[i] = ulaw_to_pcm(pkt[off + i]);
+			pcm[i] = rate == WIDE ? (int16_t)(pkt[off + 2 * i] << 8 | pkt[off + 2 * i + 1]) : ulaw_to_pcm(pkt[off + i]);
 		if (M.cap_pcm)
 			fwrite(pcm, sizeof pcm[0], samples, M.cap_pcm);
 		/* Opus frames must be 2.5/5/10/20/40/60 ms; the PBX uses 20 ms. */
-		if (samples != PBX_FRAME || !M.have_app)
+		if (samples != frame || !M.have_app)
 			continue;
 		uint8_t out[5 + MAX_OPUS];
-		int ol = opus_encode(M.enc, pcm, PBX_FRAME, out + 5, MAX_OPUS);
+		int ol = opus_encode(M.enc, pcm, (int)frame, out + 5, MAX_OPUS);
 		if (ol < 0)
 			continue;
 		M.tx_ts += step * APP_FRAME;
@@ -484,20 +560,29 @@ static int dtmf_code(char c)
 /* One 20 ms tick toward the PBX: DTMF event or decoded audio. */
 static void pbx_frame(void)
 {
+	int samples = SAMPLES(M.dec_rate);
 	if (M.dtmf_pos < M.dtmf_len) {
 		int code = dtmf_code(M.dtmf[M.dtmf_pos]);
 		if (code < 0) {
 			M.dtmf_pos++;
 		} else if (M.dtmf_step >= 0 && M.te_pt > 0) {
-			/* 5 packets of 20 ms, then 3 end packets */
+			/* 5 packets of 20 ms, then 3 end packets. With L16 it takes 8: Asterisk counts the duration
+			 * at the rate of the audio, so as half of what it is, and below 80 ms it makes up a key of its own. */
+			int steps = M.dec_rate == WIDE ? 8 : 5;
 			if (M.dtmf_step == 0)
 				M.dtmf_ts = M.rtp_ts;
-			bool end = M.dtmf_step >= 5;
-			uint16_t dur = (uint16_t)(end ? 5 * PBX_FRAME : (M.dtmf_step + 1) * PBX_FRAME);
+			bool end = M.dtmf_step >= steps;
+			uint16_t dur = (uint16_t)((end ? steps : M.dtmf_step + 1) * TE_FRAME);
 			uint8_t ev[4] = { (uint8_t)code, (uint8_t)((end ? 0x80 : 0) | 10), (uint8_t)(dur >> 8), (uint8_t)dur };
 			rtp_send((uint8_t)M.te_pt, M.dtmf_step == 0, M.dtmf_ts, ev, 4);
-			M.rtp_ts += PBX_FRAME;
-			if (++M.dtmf_step >= 8)
+			M.rtp_ts += (uint32_t)samples;
+			/* The key is heard instead of the app's frame, not before it: that would delay all that follows. */
+			if (M.jb_started && (int32_t)(M.newest_idx - M.play_idx) >= 0) {
+				M.jb[M.play_idx % JB_SLOTS].have = false;
+				jb_concealed(M.play_idx, false);
+				M.play_idx++;
+			}
+			if (++M.dtmf_step >= steps + 3)
 				M.dtmf_step = -3; /* 60 ms gap */
 			return;
 		} else if (M.dtmf_step < 0 && ++M.dtmf_step == 0) {
@@ -507,7 +592,7 @@ static void pbx_frame(void)
 			M.dtmf_pos = M.dtmf_len;
 	}
 
-	int16_t pcm[PBX_FRAME];
+	int16_t pcm[MAX_SAMPLES];
 	int got = 0;
 	if (M.jb_started) {
 		if ((int32_t)(M.newest_idx - M.play_idx) > JB_MAX_FRAMES + 4) {
@@ -518,15 +603,15 @@ static void pbx_frame(void)
 			M.peak_wait = (unsigned)waiting;
 		struct jb_slot *s = &M.jb[M.play_idx % JB_SLOTS], *nx = &M.jb[(M.play_idx + 1) % JB_SLOTS];
 		if (s->have && s->idx == M.play_idx) {
-			got = opus_decode(M.dec, s->data, s->len, pcm, PBX_FRAME, 0);
+			got = opus_decode(M.dec, s->data, s->len, pcm, samples, 0);
 			s->have = false;
 			M.misses = 0;
 			jb_concealed(M.play_idx, false);
 			/* Shrinking: skip this frame for the next one if it is quiet (or
 			 * none has been for 2 s); 20 ms less delay. */
-			if (M.shrinking && got == PBX_FRAME && nx->have && nx->idx == M.play_idx + 1 &&
+			if (M.shrinking && got == samples && nx->have && nx->idx == M.play_idx + 1 &&
 			    (pcm_quiet(pcm, got) || ++M.shrink_wait >= 100)) {
-				got = opus_decode(M.dec, nx->data, nx->len, pcm, PBX_FRAME, 0);
+				got = opus_decode(M.dec, nx->data, nx->len, pcm, samples, 0);
 				nx->have = false;
 				M.play_idx++;
 				jb_concealed(M.play_idx, false);
@@ -534,12 +619,12 @@ static void pbx_frame(void)
 				M.shrinking = false;
 			}
 		} else if (nx->have && nx->idx == M.play_idx + 1) {
-			got = opus_decode(M.dec, nx->data, nx->len, pcm, PBX_FRAME, 1);
+			got = opus_decode(M.dec, nx->data, nx->len, pcm, samples, 1);
 			M.fec++;
 			jb_concealed(M.play_idx, false); /* recovered: not to be replayed */
 		} else {
 			if (M.misses < 10) {
-				got = opus_decode(M.dec, NULL, 0, pcm, PBX_FRAME, 0);
+				got = opus_decode(M.dec, NULL, 0, pcm, samples, 0);
 				M.misses++;
 				M.plc++;
 			}
@@ -557,13 +642,20 @@ static void pbx_frame(void)
 			jb_window_reset();
 		}
 	}
-	if (got != PBX_FRAME)
+	if (got != samples)
 		memset(pcm, 0, sizeof pcm);
-	uint8_t u[PBX_FRAME];
-	for (int i = 0; i < PBX_FRAME; i++)
-		u[i] = pcm_to_ulaw(pcm[i]);
-	rtp_send(0, false, M.rtp_ts, u, PBX_FRAME);
-	M.rtp_ts += PBX_FRAME;
+	uint8_t out[2 * MAX_SAMPLES];
+	bool wide = M.dec_rate == WIDE;
+	for (int i = 0; i < samples; i++) {
+		if (wide) {
+			out[2 * i] = (uint8_t)((uint16_t)pcm[i] >> 8);
+			out[2 * i + 1] = (uint8_t)pcm[i];
+		} else {
+			out[i] = pcm_to_ulaw(pcm[i]);
+		}
+	}
+	rtp_send(wide ? (uint8_t)M.l16_pt : 0, false, M.rtp_ts, out, (size_t)(wide ? 2 * samples : samples));
+	M.rtp_ts += (uint32_t)samples;
 }
 
 /* The app takes 600 ms without a packet on its active path as a broken path.
@@ -592,10 +684,10 @@ static void app_bitrate(int64_t now)
 	M.next_rate = now + 500;
 	if (M.app_via_turn && turn_congested())
 		M.low_until = now + LOW_FOR_MS;
-	int rate = now < M.low_until ? APP_BITRATE_LOW : APP_BITRATE;
-	if (rate != M.rate) {
+	int rate = target_bitrate(now);
+	if (rate != M.bitrate) {
 		opus_encoder_ctl(M.enc, OPUS_SET_BITRATE(rate));
-		M.rate = rate;
+		M.bitrate = rate;
 	}
 }
 
@@ -646,6 +738,8 @@ int media_init(void)
 		logm("cannot bind RTP port %d: %s", cfg.rtp_port, strerror(errno));
 		return -1;
 	}
+	mark_voice(media_fd);
+	mark_voice(rtp_fd);
 	loop_add(media_fd, POLLIN, on_media, NULL);
 	loop_add(rtp_fd, POLLIN, on_rtp, NULL);
 	return 0;
@@ -654,19 +748,10 @@ int media_init(void)
 int media_call_start(void)
 {
 	media_call_stop();
-	int err;
-	M.enc = opus_encoder_create(8000, 1, OPUS_APPLICATION_VOIP, &err);
-	if (!M.enc)
-		return -1;
-	opus_encoder_ctl(M.enc, OPUS_SET_BITRATE(APP_BITRATE));
-	M.rate = APP_BITRATE;
-	opus_encoder_ctl(M.enc, OPUS_SET_INBAND_FEC(1));
-	opus_encoder_ctl(M.enc, OPUS_SET_PACKET_LOSS_PERC(10));
-	opus_encoder_ctl(M.enc, OPUS_SET_COMPLEXITY(5));
-	M.dec = opus_decoder_create(8000, 1, &err);
-	if (!M.dec) {
-		opus_encoder_destroy(M.enc);
-		M.enc = NULL;
+	/* PCMU until the PBX has said that it takes L16. */
+	M.l16_pt = -1;
+	if (!encoder_rate(NARROW) || !decoder_rate(NARROW)) {
+		media_call_stop();
 		return -1;
 	}
 	do
@@ -697,9 +782,10 @@ void media_call_stop(void)
 {
 	turn_call_stop();
 	if (M.on)
-		logm("media stats: app rx %u tx %u, pbx rx %u tx %u, fec %u plc %u late %u bad %u copies %u, jitter buffer stretched %u shrunk %u peak %u, pbx pauses %u (longest %u ms)",
+		logm("media stats: app rx %u tx %u, pbx rx %u tx %u, fec %u plc %u late %u bad %u copies %u, jitter buffer stretched %u shrunk %u peak %u, pbx pauses %u (longest %u ms), pbx codec %s%s",
 		     M.app_rx, M.app_tx, M.pbx_rx, M.pbx_tx, M.fec, M.plc, M.late, M.bad, M.dup, M.stretched, M.shrunk, M.peak_wait,
-		     M.pbx_gaps, M.pbx_gap_max_ms);
+		     M.pbx_gaps, M.pbx_gap_max_ms, M.dec_rate == WIDE ? "L16/16000" : "PCMU/8000",
+		     M.enc_rate == M.dec_rate ? "" : M.enc_rate == WIDE ? " (it sent L16)" : " (it sent PCMU)");
 	if (M.enc)
 		opus_encoder_destroy(M.enc);
 	if (M.dec)
@@ -711,14 +797,24 @@ void media_call_stop(void)
 	memset(&M, 0, sizeof M);
 }
 
-void media_set_pbx(const char *ip, int port, int te_pt)
+void media_set_pbx(const char *ip, int port, int te_pt, int l16_pt)
 {
 	if (!M.on)
 		return;
 	if (resolve_addr(ip, port, SOCK_DGRAM, &M.pbx, &M.pbxlen) == 0) {
 		M.have_pbx = true;
 		M.te_pt = te_pt;
-		dbg("PBX media %s:%d te=%d", ip, port, te_pt);
+		int rate = l16_pt >= 0 ? WIDE : NARROW;
+		if (rate != M.dec_rate) {
+			if (decoder_rate(rate))
+				M.ssrc = random_u32(); /* the timestamps count differently from here on (RFC 7160), and still upwards */
+			else
+				l16_pt = M.l16_pt;
+		}
+		M.l16_pt = l16_pt;
+		if (rate != M.enc_rate && encoder_rate(rate)) /* what it will most likely send; else its first packet tells */
+			M.pbx_rx_valid = false;
+		dbg("PBX media %s:%d te=%d %s", ip, port, te_pt, l16_pt >= 0 ? "L16/16000" : "PCMU/8000");
 	}
 }
 

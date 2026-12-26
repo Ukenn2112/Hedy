@@ -459,6 +459,7 @@ static void leg_open(struct leg *l)
 	l->fd = fd;
 	l->line = line;
 	l->want = T.channel;
+	mark_voice(fd);
 	set_nonblock(fd);
 	loop_add(fd, POLLIN, on_turn, l);
 	l->alloc_since = l->last_rx = now;

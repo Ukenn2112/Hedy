@@ -2,7 +2,8 @@
 
 Runs the host build of hedy-gateway with a temporary state directory, plays a
 minimal SIP PBX (digest auth, calls both ways, MESSAGE, RTP echo) and drives
-the gateway with the Python app client.
+the gateway with the Python app client. Everything twice: with a PBX that knows
+only PCMU, and with one that takes L16/16000.
 """
 
 import hashlib
@@ -21,7 +22,7 @@ import time
 import uuid
 
 sys.path.insert(0, os.path.dirname(__file__))
-from hedy_client import Client, Media, Opus, Pairing  # noqa: E402
+from hedy_client import VOICE, Client, Media, Opus, Pairing, recv_tos, want_tos  # noqa: E402
 
 GW = os.path.join(os.path.dirname(__file__), "..", "build", "host", "hedy-gateway")
 PBX = ("127.0.0.1", 15060)
@@ -56,8 +57,11 @@ def hall(hdrs, name):
 
 
 class FakePBX(threading.Thread):
-    def __init__(self):
+    """`formats`: what it takes, the preferred first; its answer names those of them that were offered."""
+
+    def __init__(self, formats=("0",)):
         super().__init__(daemon=True)
+        self.formats, self.early = formats, None
         self.sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         self.sock.bind(PBX)
         self.sock.settimeout(0.1)
@@ -70,26 +74,40 @@ class FakePBX(threading.Thread):
         self.rtp.bind(RTP)
         self.rtp.settimeout(0.1)
         self.rtp_count = 0
+        self.tos = want_tos(self.rtp)
         self.mute = False  # stop echoing, like a call that is still ringing
         self.dtx = False   # echo 200 ms, drop 200 ms: an announcement with pauses
         self.dtx_n = 0
         self.te = []
+        self.on_rtp = None  # gets every packet instead of the echo
         threading.Thread(target=self.echo, daemon=True).start()
 
     def echo(self):
         while not self.stop:
             try:
-                d, a = self.rtp.recvfrom(2000)
+                d, a, tos = recv_tos(self.rtp)
             except socket.timeout:
                 continue
+            self.tos.add(tos)
             self.rtp_count += 1
+            if self.on_rtp:
+                self.on_rtp(d, a)
+                continue
             if d[1] & 0x7f == 101:
                 self.te.append(d[12:16])
-            if d[1] & 0x7f == 0 and not self.mute:
+            elif not self.mute:
                 self.dtx_n += 1
                 if self.dtx and (self.dtx_n // 10) % 2:
                     continue  # paused: RTP timestamps run on, nothing is sent
                 self.rtp.sendto(d, a)
+
+    @staticmethod
+    def sdp(formats, version=1):
+        """`formats`: "0" for PCMU, or "<payload type> <encoding>" for a dynamic one."""
+        numbers = [f.split()[0] for f in formats]
+        return (f"v=0\r\no=pbx 1 {version} IN IP4 127.0.0.1\r\ns=pbx\r\nc=IN IP4 {RTP[0]}\r\nt=0 0\r\n"
+                f"m=audio {RTP[1]} RTP/AVP {' '.join(numbers)} 101\r\na=rtpmap:0 PCMU/8000\r\n"
+                + "".join(f"a=rtpmap:{f}\r\n" for f in formats if " " in f) + "a=rtpmap:101 telephone-event/8000\r\n")
 
     def check_auth(self, method, hdrs):
         a = hget(hdrs, "Authorization") or hget(hdrs, "Proxy-Authorization")
@@ -142,9 +160,13 @@ class FakePBX(threading.Thread):
             elif method == "INVITE":
                 self.reply(hdrs, 100, "Trying", a, totag=None)
                 self.reply(hdrs, 180, "Ringing", a)
-                sdp = (f"v=0\r\no=pbx 1 1 IN IP4 127.0.0.1\r\ns=pbx\r\nc=IN IP4 {RTP[0]}\r\nt=0 0\r\n"
-                       f"m=audio {RTP[1]} RTP/AVP 0 101\r\na=rtpmap:0 PCMU/8000\r\na=rtpmap:101 telephone-event/8000\r\n")
-                self.reply(hdrs, 200, "OK", a, "Contact: <sip:600@127.0.0.1:15060>\r\nContent-Type: application/sdp\r\n", sdp)
+                offered = re.findall(r"a=rtpmap:\d+ (\S+)", body)
+                sdp = self.sdp([f for f in self.formats if f == "0" or f.split()[1] in offered])  # with a number of its own, if it has one
+                self.pick_up = lambda sdp=sdp, hdrs=hdrs, a=a: self.reply(hdrs, 200, "OK", a, "Contact: <sip:600@127.0.0.1:15060>\r\nContent-Type: application/sdp\r\n", sdp)
+                if self.early:  # sound before the answer; `pick_up` comes later
+                    self.reply(hdrs, 183, "Session Progress", a, "Contact: <sip:600@127.0.0.1:15060>\r\nContent-Type: application/sdp\r\n", self.sdp(self.early))
+                else:
+                    self.pick_up()
                 self.events.put(("invite", first.split()[1], body))
             elif method == "ACK":
                 self.events.put(("ack",))
@@ -163,9 +185,8 @@ class FakePBX(threading.Thread):
                 return e
         raise TimeoutError(kind)
 
-    def invite_gateway(self, callid, sdp=True):
-        body = (f"v=0\r\no=pbx 2 2 IN IP4 127.0.0.1\r\ns=pbx\r\nc=IN IP4 {RTP[0]}\r\nt=0 0\r\n"
-                f"m=audio {RTP[1]} RTP/AVP 0 101\r\na=rtpmap:0 PCMU/8000\r\na=rtpmap:101 telephone-event/8000\r\n")
+    def invite_gateway(self, callid, formats=None):
+        body = self.sdp(formats or self.formats)
         self.inv_branch = "z9hG4bK" + uuid.uuid4().hex[:10]
         self.inv = (f"INVITE sip:hedy@127.0.0.1:15070 SIP/2.0\r\nVia: SIP/2.0/UDP 127.0.0.1:15060;branch={self.inv_branch}\r\n"
                     f"From: \"Test Caller\" <sip:+819011112222@127.0.0.1>;tag=caller1\r\nTo: <sip:hedy@127.0.0.1>\r\n"
@@ -173,12 +194,13 @@ class FakePBX(threading.Thread):
                     f"Content-Type: application/sdp\r\nContent-Length: {len(body)}\r\n\r\n{body}")
         self.send(self.inv)
 
-    def in_dialog(self, method, callid, totag, cseq, branch=None, extra=""):
+    def in_dialog(self, method, callid, totag, cseq, branch=None, extra="", body=""):
         branch = branch or "z9hG4bK" + uuid.uuid4().hex[:10]
         self.send(f"{method} sip:hedy@127.0.0.1:15070 SIP/2.0\r\nVia: SIP/2.0/UDP 127.0.0.1:15060;branch={branch}\r\n"
                   f"From: \"Test Caller\" <sip:+819011112222@127.0.0.1>;tag=caller1\r\n"
                   f"To: <sip:hedy@127.0.0.1>{';tag=' + totag if totag else ''}\r\nCall-ID: {callid}\r\n"
-                  f"CSeq: {cseq} {method}\r\n{extra}Content-Length: 0\r\n\r\n")
+                  f"CSeq: {cseq} {method}\r\n{extra}{'Content-Type: application/sdp' + chr(13) + chr(10) if body else ''}"
+                  f"Content-Length: {len(body)}\r\n\r\n{body}")
 
 
 def tone_frames(seconds, rate=16000, freq=440):
@@ -234,7 +256,9 @@ def probe(media):
     return False
 
 
-def main():
+def main(formats):
+    print("PBX with", ", ".join(formats))
+    codec = "PCMU/8000" if formats[0] == "0" else "L16/16000"
     tmp = tempfile.mkdtemp(prefix="hedy-test-")
     conf = os.path.join(tmp, "gateway.conf")
     with open(conf, "w") as f:
@@ -244,7 +268,7 @@ def main():
     uri = subprocess.check_output([GW, "pair", "-c", conf, "--name", "Test iPhone"], text=True).strip()
     print("pair uri ok:", uri.split("&psk=")[0] + "&psk=…")
     pairing = Pairing(uri)
-    pbx = FakePBX()
+    pbx = FakePBX(formats)
     pbx.start()
     log = open(os.path.join(tmp, "gateway.log"), "w")
     gw = subprocess.Popen([GW, "run", "-c", conf, "-v"], stderr=log)
@@ -293,13 +317,16 @@ def main():
         cid = str(uuid.uuid4()).upper()
         c.send({"t": "call.dial", "id": cid, "to": "600"})
         md = c.wait("call.media", id=cid)
-        pbx.wait("invite")
+        offer = pbx.wait("invite")[2]
+        assert re.search(r"m=audio 17790 RTP/AVP 118 0 101\r", offer) and "a=rtpmap:118 L16/16000\r" in offer, offer
         c.wait("call.connected", id=cid)
         media = Media("127.0.0.1", md["media"])
         assert probe(media), "no probe reply"
         level, n = audio_roundtrip(media)
         print(f"outgoing call: connected, probe ok, echo rms {level:.0f} over {n} samples")
         assert level > 500, level
+        assert pbx.tos == media.tos == {VOICE}, (pbx.tos, media.tos)
+        print("voice packets carry their priority, to the PBX and to the app: ok")
         c.send({"t": "call.dtmf", "id": cid, "digits": "1#"})
         time.sleep(0.8)
         events = sorted({(e[0], bool(e[1] & 0x80)) for e in pbx.te})
@@ -319,7 +346,7 @@ def main():
         c.send({"t": "call.answer", "id": inc["id"]})
         r = pbx.wait("response", code=200)
         totag = re.search(r"tag=([^;>]+)", hget(r[2], "To")).group(1)
-        assert "m=audio 17790" in r[3], r[3]
+        assert f"m=audio 17790 RTP/AVP {formats[0].split()[0]} 101\r" in r[3], r[3]
         pbx.in_dialog("ACK", callid, totag, 10)
         c.wait("call.connected", id=inc["id"])
         media = Media("127.0.0.1", inc["media"])
@@ -382,6 +409,8 @@ def main():
         stats = re.findall(r"jitter buffer stretched (\d+) shrunk (\d+) peak (\d+)",
                            open(os.path.join(tmp, "gateway.log")).read())[-1]
         assert int(stats[0]) >= 1 and int(stats[2]) <= 16, stats
+        codecs = re.findall(r"pbx codec (\S+)", open(os.path.join(tmp, "gateway.log")).read())
+        assert codecs == [codec, codec], codecs
         print(f"Wi-Fi stalls: jitter buffer stretched {stats[0]}, shrunk {stats[1]}, peak {stats[2]} frames: ok")
 
         # incoming call cancelled because another phone answered
@@ -525,6 +554,8 @@ def main():
         except subprocess.TimeoutExpired:
             gw.kill()
         pbx.stop = True
+        time.sleep(0.2)
+        pbx.sock.close(), pbx.rtp.close()
         log.close()
         if not ok:
             print(open(os.path.join(tmp, "gateway.log")).read()[-6000:])
@@ -532,4 +563,5 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    main(["0"])
+    main(["118 L16/16000", "0"])

@@ -21,11 +21,12 @@ from typing import Any
 from openai import AsyncOpenAI
 
 from . import prompts, voices
-from .audio import SILENCE, Loudness, Recorder, SpeechDetector, level, mix, ticks
+from .audio import SILENCE, Handset, Loudness, Recorder, SpeechDetector, level, mix, ticks
 from .brief import Brief
 from .config import Config
 from .ears import LOUD, Ears, hints
 from .live import START_TIMEOUT, Live, LiveError, Playback, Unreachable
+from .pace import WAIT, Pace, Words
 from .profile import Profile, agrees
 from .rules import MACHINES, PERSON_SURE, Rules
 from .text import only_acknowledges
@@ -47,12 +48,14 @@ CUE_READ = 4.0  # a line stays at least this long, also if the talk has gone on
 OWNER_AWAY = 60  # after an unanswered question, do not keep the callee waiting for another one
 RING_OWNER = 40  # the PBX stops after 30 s
 JOIN_PAUSE, JOIN_MAX = 0.6, 6.0  # the owner is put on when the assistant has told the callee, not in the middle of it
+HALF_A_GOODBYE = 25  # frames of speech
 NEW_SENTENCE, ANNOUNCED = 0.3, 25  # so many frames of speech after a pause: not the rest of what it was saying
 ANNOUNCE_AFTER = 3.0  # if the model has not told the callee by itself that the owner is coming
 MISSED_WAIT = 30.0  # whoever has just not come is not rung again at once: “then please have them call” is an answer to that
 HEARD = 15  # frames of the owner's voice, 20 ms each, that make a word
 WISH_CHECK, WISHED = 1.5, 0.6
 MISSED_MAX = 2  # after the owner has not come so often, the callee's wish does not make their phone ring again
+AN_AI = re.compile(r"(?<![A-Za-z])(AI|A\.I\.|IA|KI|ИИ)(?![A-Za-z])|人工|自動|自动|(?i:automated|artificial|virtual)|인공")
 QUESTION = re.compile(r"(か|[?？])[。\s]*$")
 CALLEE_LEVEL, CALLEE_FRAMES = 250, 3  # 60 ms of sound, so a click does not count as speech
 NUDGES = {"hello": prompts.HELLO, "disclose": prompts.DISCLOSE, "quiet": prompts.QUIET, "waiting": prompts.WAITING,
@@ -95,6 +98,11 @@ class Call:
         self.transcript = Transcript(self._emit, translate)
         self.rules = Rules(max_seconds=cfg.max_minutes * 60)
         self._turn, self._cue_waits = Turn(), False
+        self._pace, self._handset = Pace(), Handset()
+        self._words, self._lost = Words(), []  # what the callee may not have heard yet, and what they have not
+        self._disclosed_at = self._goodbye_at = 0  # how much it had said (see `Pace.taken`) when it was known to have said so
+        self._since_lost: str | None = None  # what it has said since a loss, until it says again that it is an AI
+        self._fresh = False  # since the owner's phone rings, the assistant has come to the end of what it was saying
         self.open_question: int | None = None  # with the owner now
         self._questions: dict[int, str] = {}  # all that have no answer yet
         # Not from 1: an app must be able to tell a question of this call from one of an earlier call for the same job.
@@ -275,7 +283,7 @@ class Call:
             return ""
         self._rang_at, self._came_at, self._wanted_by = now, 0.0, by
         self._tell = by == "owner" and self._person_there()
-        self._voice_at, self._announced = self.rules.assistant_loud, 0
+        self._voice_at, self._announced, self._fresh = self.rules.assistant_loud, 0, False
         self.rules.hand_over()
         self._set_handover("ringing", by=by)
         if self._tell:
@@ -410,6 +418,8 @@ class Call:
         self._deaf = False
         self.rules.question_closed()
         self.transcript.flush()
+        if self._pace.pending:
+            self._lose(now)
         self._talking_at, self._owner_spoke, self._owner_loud, self._announce = now, False, 0, False
         self._came_after = len(self.transcript.segments)
         self._missed, self._missed_at, self._told_away = 0, float("-inf"), False  # they do come
@@ -458,7 +468,13 @@ class Call:
 
     def _exchange(self, now: float, louder: bytes) -> bytes:
         """Audio while the owner's phone rings or they are on the line, who hears `louder`. Returns what the callee gets to hear."""
-        spoken, line = self._live.play.get(), self._owner_line
+        spoken, line = self._live.play.get(trim=not self._pace.skipping), self._owner_line
+        if self.handover != "talking":
+            self._fresh = self._fresh or not self._pace.pending and now - self._voice_at >= NEW_SENTENCE
+        if self.handover == "talking" or self.rules.answered is None:
+            self._pace.clear()
+        else:
+            spoken = self._paced(now, spoken)
         if line is None:
             return spoken
         own = line.read()
@@ -467,7 +483,7 @@ class Call:
             line.write(louder)
         if self.handover != "talking":
             if level(spoken) >= Playback.QUIET:
-                if self._announced or now - self._voice_at >= NEW_SENTENCE:
+                if self._fresh:
                     self._announced += 1
                 self._voice_at = now
             return spoken
@@ -485,7 +501,7 @@ class Call:
         if self.handover == "ringing":
             if self._announce and now - self._rang_at >= ANNOUNCE_AFTER:
                 self._announce = False
-                if self.rules.assistant_loud < self._rang_at and self._person_there():
+                if self.rules.assistant_loud < self._rang_at and not self._pace.pending and self._person_there():
                     self._give(prompts.PUT_ON)
             if self._ringing is None:  # they are listening: it is up to them
                 if now - self._rang_at > RING_OWNER or not self._listening() and (self._ring_owner is None or self._gone):
@@ -504,7 +520,7 @@ class Call:
             if line and line.ended.done() or now - self._rang_at > RING_OWNER and not self._came_at:
                 self._not_there()
             elif self._came_at:
-                told = now - self._voice_at >= JOIN_PAUSE and (self._announced >= ANNOUNCED or not self._tell)
+                told = now - self._voice_at >= JOIN_PAUSE and not self._pace.pending and (self._announced >= ANNOUNCED or not self._tell)
                 if told or not self._person_there() or now - self._came_at >= JOIN_MAX:
                     self._join(now)
             return ""
@@ -596,7 +612,7 @@ class Call:
         session = {
             "model": cfg.live_model,
             "instructions": prompts.live(b, me, bool(self._ring_owner)) + about_voice,
-            "audio": {"format": {"type": "audio/pcmu", "rate": 8000}, "output": {"voice": voice}},
+            "audio": {"output": {"voice": voice}},
             "speech_eagerness": cfg.speech_eagerness,
             "delegation": {"type": "responses", "acknowledgement_delay_ms": 800, "responses": {
                 "model": cfg.backend_model, "instructions": prompts.backend(b, me, self._earlier, bool(self._ring_owner)), "tools": prompts.tools(me, bool(self._ring_owner))}},
@@ -645,15 +661,19 @@ class Call:
             else:
                 loud = loud + 1 if level(heard) > CALLEE_LEVEL else 0
                 if loud >= CALLEE_FRAMES:
-                    rules.heard_callee(now)
+                    rules.heard_callee(now, SpeechDetector.is_tone(heard))
                 self._live.audio(heard)
                 louder = self._louder(heard)
+                self._pace.hear(louder, heard)
                 spoken = self._exchange(now, louder) if self.handover else self._speak(now)
                 talking = self.handover == "talking"
                 if rules.answered is None and not talking:
                     spoken = SILENCE  # nobody can hear it yet, and it could disturb the menu
                 if not talking and level(spoken) >= Playback.QUIET:
                     rules.heard_assistant(now)
+                rules.saying = self._pace.pending
+                if not talking:
+                    spoken = self._handset(spoken)
                 line.write(spoken)
                 self._record(heard, spoken)
                 if self._listening() and self._listener is not self._owner_line:
@@ -711,7 +731,7 @@ class Call:
                     return why
                 case ("nudge", which):
                     self._emit({"type": "nudge", "which": which})
-                    self._tell_live(NUDGES[which])
+                    self._tell_live(prompts.greeted(self._brief) if which == "greeted" else NUDGES[which])
                 case ("put_through", _):
                     self._callee_wish()
                 case ("delegate", why):
@@ -726,12 +746,46 @@ class Call:
         frame = self._turn.frame(now, self._live.play, self.rules.disclosed and self.rules.who in ("person", "hold"))
         for event in self._turn.released():
             self._on_event(event, heard=True)
+        if self.rules.answered is None:
+            self._pace.clear()
+        else:
+            if self._turn.stopped:
+                self._turn.stopped = False
+                if self._pace.pending:  # the beginning of that sentence, and perhaps one before it
+                    self._turn.unheard = self._lose(now) or self._turn.unheard
+                self._pace.clear()
+            frame = self._paced(now, frame, self._turn.nodding)
         self._unheard()
         self.rules.floor = self._turn.holding or self._turn.theirs(now) in ("more", "aloud")
-        if self.rules.who == "person" and self.open_question is None and not self._down and self._turn.overdue(now):
+        if (self.rules.who == "person" and self.open_question is None and not self._down and not self._pace.pending
+                and self._pace.quiet >= WAIT and self._turn.overdue(now)):
             self._emit({"type": "nudge", "which": "your-turn"})
             self._live.tell(prompts.YOUR_TURN)  # not an order: it is held back like anything else if they speak again
         return frame
+
+    def _paced(self, now: float, frame: bytes, nod: bool = False) -> bytes:
+        """What the callee gets to hear of it now. The model and the rules learn what they do not get to hear."""
+        pace = self._pace
+        spoken = pace.frame(frame, nod, self.rules.who == "voicemail")
+        if pace.cut or pace.passed or pace.expired:
+            said = self._lose(now, cut=pace.cut, reply=pace.passed)
+            if not pace.passed:  # else its reply to them is on its way
+                self._turn.interrupted(now, owed=not nods(said))
+            if not nods(said):
+                self._emit({"type": "nudge", "which": "their-floor", "text": said})
+                self._live.tell((prompts.BROKEN if pace.cut else prompts.UNHEARD).format(said=said[-300:]), channel="thinking")
+        return spoken
+
+    def _lose(self, now: float, cut: bool = False, reply: bool = False) -> str:
+        """The callee does not get to hear the words that are waiting, or if `cut`, the end of them. `reply`: except those that replace them."""
+        heard, told = self._pace.heard, self.rules.disclosed
+        said, numbers, kept = self._words.drop(now, heard, reply)
+        self.rules.unsaid(numbers, not cut or self._disclosed_at > heard, not cut or self._goodbye_at > heard + HALF_A_GOODBYE)
+        if not self.rules.disclosed and (told or AN_AI.search(said)):
+            self._since_lost = kept
+        if not nods(said):
+            self._lost.append(said)
+        return said
 
     def _record(self, heard: bytes, spoken: bytes) -> None:
         if self._recorder:
@@ -749,6 +803,8 @@ class Call:
         if self._notes:
             history.append({"type": "message", "role": "developer", "content": [{"type": "input_text", "text":
                             "What the owner added during the call, newest last. It wins over the notes above.\n- " + "\n- ".join(self._notes)}]})
+        if self._lost:
+            history.append({"type": "message", "role": "developer", "content": [{"type": "input_text", "text": prompts.LOST + "\n- " + "\n- ".join(self._lost[-10:])}]})
         began, attempt = time.monotonic(), 0
         while True:
             attempt += 1
@@ -799,7 +855,12 @@ class Call:
             if callee and d["delta"].strip():
                 self.rules.callee_words(now, self._seq)
             self.transcript.add("callee" if callee else "assistant", d["delta"], d["start_ms"], now)
+            if not callee:
+                self._words.add(now, self._seq, d["delta"], self._pace.taken)
+                if self._since_lost is not None:
+                    self._since_lost += d["delta"]
             if callee and d["delta"].strip():
+                self._pace.words()
                 self._turn.callee_words(now, self._seq, d["delta"])
                 self._callee_said[self._seq] = self.transcript.since("callee")
                 self._callee_said.pop(self._seq - 200, None)
@@ -838,7 +899,17 @@ class Call:
                 if self.rules.who == "person":
                     self._prompt()  # their first words came before it was known that this is a person
         else:
-            self.rules.judge_assistant(now, seq, a.get("disclosed"), a.get("goodbye"), a.get("checking"))
+            before, bye, disclosed = self.rules.disclosed, self.rules.goodbye, a.get("disclosed")
+            if self._since_lost is not None:  # the score is about all that the model believes to have said
+                if AN_AI.search(self._since_lost):
+                    self._since_lost = None
+                else:
+                    disclosed = None
+            self.rules.judge_assistant(now, seq, disclosed, a.get("goodbye"), a.get("checking"))
+            if self.rules.disclosed and not before:
+                self._disclosed_at = self._pace.taken
+            if self.rules.goodbye and not bye:
+                self._goodbye_at = self._pace.taken
 
     def _on_backend(self, delegation: str, event: dict) -> None:
         kind = event.get("type")

@@ -6,7 +6,8 @@ speaks the Hedy protocol (`../docs/protocol.md`) to the iPhone app:
 
 * control channel: TCP, PSK-authenticated X25519 handshake, ChaCha20-Poly1305
   frames carrying JSON (calls, SMS, line state)
-* media: encrypted UDP, Opus 16 kHz toward the app, PCMU 8 kHz RTP toward the PBX
+* media: encrypted UDP, Opus 16 kHz toward the app; RTP toward the PBX, L16 at 16 kHz
+  (wideband) if it takes that, else PCMU
 * SIP UA: REGISTER (digest), calls both ways, CANCEL/BYE, re-INVITE, OPTIONS,
   RFC 4733 DTMF, MESSAGE in and out
 * relay (optional, `relay=`): a persistent WebSocket to the relay carries the
@@ -192,13 +193,23 @@ In a LuCI feed or the SDK, the directory builds as the package
 
 ## Media details
 
-* App → PBX: Opus is decoded directly at 8 kHz into a 40 ms jitter buffer keyed
-  by the frame timestamp; a lost frame is recovered from the next packet's
-  in-band FEC, otherwise concealed (PLC, up to 10 frames). Paced every 20 ms to
-  the PBX as PCMU. A backlog of more than 8 frames is dropped to stay in real time.
-* PBX → App: each 20 ms PCMU frame is encoded with Opus at 8 kHz input (the Opus
-  bit stream does not depend on the input rate; the app decodes at 16 kHz),
-  20 kbit/s, FEC on.
+* Toward the PBX the gateway offers `L16/16000` (payload type 118, 20 ms, 640 bytes)
+  and `PCMU/8000`; the PBX's answer decides, and the call keeps that codec for as long as
+  the PBX offers it. With Asterisk, `allow=slin16,ulaw` on the endpoint gives wideband
+  calls. `telephone-event/8000` goes with either codec.
+* App → PBX: Opus is decoded directly at the rate of the PBX's codec into a 40 ms
+  jitter buffer keyed by the frame timestamp; a lost frame is recovered from the next
+  packet's in-band FEC, otherwise concealed (PLC, up to 10 frames). Paced every 20 ms to
+  the PBX. A backlog of more than 8 frames is dropped to stay in real time.
+* PBX → App: each 20 ms frame is encoded with Opus at the rate it came with (the Opus
+  bit stream does not depend on the input rate; the app decodes at 16 kHz): L16 with
+  24 kbit/s, PCMU with 20 kbit/s and FEC; 12 and 10 kbit/s while the way over TURN is congested.
+  The app does not use FEC, and at 16 kHz it would take a fifth of the bits, or all sound above
+  6 kHz. No DTX: a packet goes out every 20 ms all the same, and half of it is headers.
+* RTP and the media toward the app and its relay are marked DSCP EF (`IP_TOS` 0xb8), so Wi-Fi and
+  routers that know priorities send them first. Keys last 100 ms, with L16 160 ms, for Asterisk
+  counts their duration at the rate of the audio.
+* The end of a call is logged with the codec and the media statistics.
 * Media replies go to the source of the latest authenticated packet from the app.
 
 ## Tests
@@ -206,7 +217,8 @@ In a LuCI feed or the SDK, the directory builds as the package
     make test
     python tests/test_vectors.py          # vectors checked with the `cryptography` package
     python tests/test_local.py            # fake PBX: register, SMS both ways, calls both ways, DTMF, cancel, reconnect, restart
-    python tests/test_turn.py [HEDY-CLI]  # a fake TURN server: each line dies during a call, both die, the app's address changes; with the app's own code if given hedy-cli
+    python tests/test_wideband.py         # L16 and PCMU: choice of the codec, sound from 4 to 7 kHz, aliases, levels, delay
+    python tests/test_turn.py [HEDY-CLI] [--l16]  # a fake TURN server: each line dies during a call, both die, the app's address changes; with the app's own code if given hedy-cli
     python tests/test_device.py URI_FILE 600 [--message EXT]    # real PBX: an echo extension (default 600)
     python tests/test_relay.py URI_FILE [--relay URL] [--fake-push]   # control session through the relay
 
@@ -214,5 +226,5 @@ The Python tests need `cryptography`, `websockets` and a `libopus` shared librar
 
 ## Not yet
 
-* hold (`call.hold` is accepted and ignored), wideband toward the PBX (G.722/L16)
+* hold (`call.hold` is accepted and ignored)
 * outgoing messages are not stored; only received ones are synced
