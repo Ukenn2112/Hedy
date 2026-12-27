@@ -45,6 +45,7 @@ struct AssistantProfileView: View {
                     ForEach(assistant.state.changes) { AssistantChangesSection(changes: $0).id($0.id) }
 
                     remembered(me.items)
+                    if let lessons = me.lessons { learned(lessons) }
                 }
             }
             // It comes up below what the owner was looking at.
@@ -102,6 +103,44 @@ struct AssistantProfileView: View {
             Text("The assistant tells callees who ask, except for items marked with a lock: for those it asks you each time. Passwords, codes, cards and ID numbers are never stored.")
         }
         .disabled(!model.assistant.isReachable)
+    }
+
+    private func learned(_ lessons: [AssistantProfile.Lesson]) -> some View {
+        Section {
+            ForEach(lessons) { lesson in
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(verbatim: lesson.text)
+                    Text(verbatim: lesson.note)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+                .accessibilityElement(children: .combine)
+                .swipeActions {
+                    Button("Delete", systemImage: "trash", role: .destructive) { model.assistant.unlearn(lesson) }
+                }
+            }
+            if lessons.isEmpty { Text("Nothing Yet").foregroundStyle(.secondary) }
+        } header: {
+            Text("Learned from Calls")
+        } footer: {
+            Text("After each call the assistant looks at how it spoke. It keeps to what you tell it, and to what it has noticed in more than one call.")
+        }
+        .disabled(!model.assistant.isReachable)
+    }
+}
+
+private extension AssistantProfile.Lesson {
+    /// "From you · Only for さくら亭"
+    var note: String {
+        let origin = if !isUsed {
+            String(localized: "Seen once, not used yet")
+        } else if fromOwner {
+            String(localized: "From you")
+        } else {
+            String(localized: "From its calls")
+        }
+        guard let callee else { return origin }
+        return origin + " · " + String(localized: "Only for \(callee)")
     }
 }
 

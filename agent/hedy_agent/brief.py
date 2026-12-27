@@ -37,14 +37,15 @@ class Brief(BaseModel):
     owner_name: str = Field(description="How to name the owner to the callee, in the call language; empty if unknown")
     scene: str = Field(description="The situation and how to come across, one sentence in English: who the callee probably is, how busy "
                                    "they are, and the tone that fits, e.g. 'A small izakaya in its evening rush; friendly, brief, easygoing.'")
-    objective: str = Field(description="What must be achieved, one or two sentences, in the owner's language")
-    ask: list[str] = Field(description="Every separate thing to find out or settle on the call")
-    facts: list[str] = Field(description="Facts the assistant may tell the callee")
-    limits: list[str] = Field(description="What it must not agree to or reveal without asking the owner")
+    objective: str = Field(description="What must be achieved, one short sentence, in the owner's language")
+    ask: list[str] = Field(description="What the owner wants settled or wants to know, and nothing else; usually one item, a few words each")
+    facts: list[str] = Field(description="Facts the assistant may tell the callee, a few words each")
+    limits: list[str] = Field(description="What it must not agree to or reveal without asking the owner, and what the owner does not want said; a few words each, usually none")
     needs_ok: list[str] = Field(description="Labels of the locked items that this call will probably need, copied exactly; usually empty")
     background: list[str] = Field(description="Useful background from research, with the source")
     opening: str = Field(description="The first sentence after the callee's greeting, in the call language: who is "
                                      "calling for whom, that it is an AI assistant, and at once the request")
+    owners_opening: bool = Field(default=False, description="True if the owner has said how to begin or how to put the matter, so that `opening` follows the owner's own words")
     voicemail: str = Field(description="A message of at most 2 sentences for an answering machine, in the call language")
     ways: list[Way] = Field(default_factory=list, description="Only if the owner wants one way tried first and another if that does not get through: "
                                                               "these ways, in order. Otherwise empty")

@@ -7,6 +7,23 @@
     "#": {
       "shouldTranslate": false
     },
+    "%@ after agreeing": {
+      "comment": "How long the assistant still went on after everything was agreed",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "合意後さらに%@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "谈妥后又说了 %@"
+          }
+        }
+      }
+    },
     "%@ left": {
       "localizations": {
         "ja": {
@@ -216,6 +233,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "通话接通后，轻点“录音”开始录制，再次轻点即可停止。"
+          }
+        }
+      }
+    },
+    "After each call the assistant looks at how it spoke. It keeps to what you tell it, and to what it has noticed in more than one call.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "通話のたびに、アシスタントは自分の話し方を振り返ります。あなたが伝えたことと、複数の通話で気づいたことを、その後の通話で守ります。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "每次通话后，助理会回顾自己说得怎么样。你告诉它的，以及在不止一次通话中发现的，它以后都会照做。"
           }
         }
       }
@@ -1181,6 +1214,22 @@
         }
       }
     },
+    "Could Be Better": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "改善点"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "可以改进的地方"
+          }
+        }
+      }
+    },
     "Declined": {
       "localizations": {
         "ja": {
@@ -1677,6 +1726,38 @@
         }
       }
     },
+    "From its calls": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "通話から"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "通话中发现的"
+          }
+        }
+      }
+    },
+    "From you": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "あなたから"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你告诉它的"
+          }
+        }
+      }
+    },
     "Gateway": {
       "localizations": {
         "ja": {
@@ -1885,6 +1966,22 @@
         }
       }
     },
+    "How the Assistant Did": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "アシスタントの振り返り"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "助理的表现"
+          }
+        }
+      }
+    },
     "If They Ask": {
       "localizations": {
         "ja": {
@@ -2013,6 +2110,23 @@
         }
       }
     },
+    "It spoke %@": {
+      "comment": "The assistant's share of the talking",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "発話の割合%@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "助理说话占 %@"
+          }
+        }
+      }
+    },
     "Keep": {
       "localizations": {
         "ja": {
@@ -2057,6 +2171,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "拨号键盘"
+          }
+        }
+      }
+    },
+    "Learned from Calls": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "通話から学んだこと"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "从通话中学到的"
           }
         }
       }
@@ -2798,6 +2928,22 @@
         }
       }
     },
+    "Nothing Yet": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "まだありません"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "还没有"
+          }
+        }
+      }
+    },
     "Notifications": {
       "localizations": {
         "ja": {
@@ -2938,6 +3084,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "要先问过你"
+          }
+        }
+      }
+    },
+    "Only for %@": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@のみ"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "仅限%@"
           }
         }
       }
@@ -3418,6 +3580,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "可以拨打了"
+          }
+        }
+      }
+    },
+    "Received. What the assistant learns from it is listed in About Me.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "受け取りました。学んだことは「自分について」に表示されます。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已收到。学到的内容会列在“关于我”里。"
           }
         }
       }
@@ -3950,6 +4128,22 @@
         }
       }
     },
+    "Seen once, not used yet": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1回だけ気づいたこと・まだ使いません"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "只出现过一次，还没采用"
+          }
+        }
+      }
+    },
     "Send": {
       "localizations": {
         "ja": {
@@ -4337,6 +4531,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "告诉助理"
+          }
+        }
+      }
+    },
+    "Tell it what to do better": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "改善してほしいことを伝える"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "告诉它哪里要改进"
           }
         }
       }
@@ -5315,6 +5525,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "欢迎使用 Hedy"
+          }
+        }
+      }
+    },
+    "Went Well": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "よかった点"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "做得好的地方"
           }
         }
       }

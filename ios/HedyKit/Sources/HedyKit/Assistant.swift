@@ -39,6 +39,27 @@ public struct AssistantProfile: Sendable, Equatable {
         }
     }
 
+    /// Something the assistant has learned from its calls about how to speak.
+    public struct Lesson: Sendable, Hashable, Identifiable {
+        public var id: String
+        public var text: String
+        /// It keeps to it. Not yet if it has seen it in one call only.
+        public var isUsed: Bool
+        /// The owner told it; otherwise it found out by itself.
+        public var fromOwner: Bool
+        /// Whom it is about; nil if it holds for every call.
+        public var callee: String?
+
+        init?(_ j: JSON) {
+            guard let id = j["id"]?.string, let text = j["text"]?.string else { return nil }
+            self.id = id
+            self.text = text
+            isUsed = j["used"]?.bool ?? false
+            fromOwner = j.text("by") == "owner"
+            callee = j.text("callee").isEmpty ? nil : j.text("callee")
+        }
+    }
+
     public var name: String
     public var callback: String
     /// The owner's language, by its English name ("Simplified Chinese").
@@ -49,6 +70,8 @@ public struct AssistantProfile: Sendable, Equatable {
     public var voices: [Voice]
     /// The assistant can place calls: its phone line works.
     public var phoneWorks: Bool
+    /// nil if this assistant does not learn from its calls.
+    public var lessons: [Lesson]?
 
     init(_ j: JSON) {
         name = j.text("name")
@@ -58,6 +81,7 @@ public struct AssistantProfile: Sendable, Equatable {
         items = j.list("items").compactMap(Item.init)
         voices = j.list("voices").compactMap(Voice.init)
         phoneWorks = j["phone"]?.bool ?? true
+        lessons = j["lessons"]?.array?.compactMap(Lesson.init)
     }
 }
 
@@ -246,6 +270,27 @@ public struct AssistantJob: Sendable, Equatable, Identifiable {
         public var followUps: [String]
     }
 
+    /// How the assistant did in the call, for the owner to read.
+    public struct Review: Sendable, Equatable {
+        public var good: [String]
+        public var bad: [String]
+        /// Length of the talk.
+        public var seconds: TimeInterval
+        /// How much of the talking was the assistant's, in percent.
+        public var share: Int?
+        /// How long it went on after everything was agreed.
+        public var after: TimeInterval?
+
+        init?(_ j: JSON) {
+            guard j.object != nil else { return nil }
+            good = j.texts("good")
+            bad = j.texts("bad")
+            seconds = j["seconds"]?.double ?? 0
+            share = j["share"]?.double.flatMap { (0...100).contains($0) ? Int($0.rounded()) : nil }
+            after = j["after"]?.double
+        }
+    }
+
     /// The call in the list of all calls (`ai.jobs`).
     public struct Row: Sendable, Equatable, Identifiable {
         public var id: String
@@ -317,6 +362,8 @@ public struct AssistantJob: Sendable, Equatable, Identifiable {
     public var notes: [Note]
     public var result: Result?
     public var outcome: Outcome?
+    /// Comes some time after the outcome, if at all.
+    public var review: Review?
 
     init?(_ j: JSON) {
         guard let id = j.job, let phase = Phase(rawValue: j.text("phase")) else { return nil }
@@ -349,6 +396,7 @@ public struct AssistantJob: Sendable, Equatable, Identifiable {
             return Outcome(status: Status(rawValue: o.text("status")), summary: o.text("summary"), answers: o.texts("answers"),
                            agreed: o.texts("agreed"), followUps: o.texts("follow_ups"))
         }
+        review = j["review"].flatMap(Review.init)
     }
 }
 
@@ -405,6 +453,14 @@ extension AssistantJob {
     /// An id for a new call. Lower case: ids are compared as strings, and the
     /// assistant writes UUIDs that way.
     public static func newID() -> String { UUID().uuidString.lowercased() }
+}
+
+/// What the owner tells the assistant about how it speaks (protocol §9.2).
+public enum AssistantRequest {
+    /// What they think of how it spoke in this finished call.
+    public static func feedback(job: String, _ text: String) -> JSON { ["t": "ai.feedback", "job": .string(job), "text": .string(text)] }
+    /// It is to forget this lesson for good.
+    public static func unlearn(_ id: String) -> JSON { ["t": "ai.unlearn", "id": .string(id)] }
 }
 
 // MARK: - Reading members

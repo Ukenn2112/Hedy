@@ -12,7 +12,7 @@ import UserNotifications
 final class AssistantDemo {
     enum Stage: String {
         case empty, list, changes, planning, ready, moving, noNumber = "no-number", ringing, waiting, choice, calling, question, locked, handover, talking, listening
-        case summing, done, rehearsed, unconfirmed, busy, failed, gone, me, voices, offline, bar
+        case summing, done, partly, rehearsed, unconfirmed, busy, failed, gone, me, voices, offline, bar
     }
 
     static let stage = UserDefaults.standard.string(forKey: "AssistantDemo")
@@ -74,6 +74,11 @@ final class AssistantDemo {
             Task { try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge]) }
         case .summing: call(asking: nil); finish(summary: false)
         case .done: call(asking: nil); finish(summary: true)
+        case .partly: // it can be called again
+            call(asking: nil)
+            finish(summary: true)
+            job["again"] = true
+            job["outcome"] = .object((Self.outcome.object ?? [:]).merging(["status": "partly"]) { $1 })
         case .rehearsed: call(asking: nil); job["rehearsal"] = true; finish(summary: true)
         case .unconfirmed:
             call(asking: nil)
@@ -187,11 +192,12 @@ final class AssistantDemo {
         job["question"] = nil
         phase(summary ? "done" : "summing", ["result": ["reason": "finished", "seconds": 134]])
         if summary { job["outcome"] = Self.outcome }
+        if summary, job["rehearsal"]?.bool != true { job["review"] = Self.review }
     }
 
     /// A finished job is used again.
     private func forgetCall() {
-        for key in ["outcome", "result", "notes", "since", "who"] { job[key] = nil }
+        for key in ["again", "outcome", "review", "result", "notes", "since", "who"] { job[key] = nil }
     }
 
     private func run(_ steps: @escaping () async throws -> Void) {
@@ -202,6 +208,7 @@ final class AssistantDemo {
     // MARK: From the app
 
     func receive(_ m: JSON) {
+        if m["t"]?.string == "ai.feedback" { return learn(m) }
         defer { if let ref = m["ref"] { send(["t": "ai.ok", "ref": ref]) } }
         switch m["t"]?.string {
         case "ai.new":
@@ -271,6 +278,9 @@ final class AssistantDemo {
             items.removeAll { $0["label"] == m["forget"] }
             me["items"] = .array(items)
             publish()
+        case "ai.unlearn":
+            me["lessons"] = .array((me["lessons"]?.array ?? []).filter { $0["id"] != m["id"] })
+            publish()
         case "ai.sample":
             let voice = m["voice"] ?? ""
             if voice == "sota" {
@@ -280,6 +290,27 @@ final class AssistantDemo {
             }
         default:
             break
+        }
+    }
+
+    /// It takes the owner's opinion up, and then looks at the call. Figures are
+    /// no matter of how to talk: from these it learns nothing.
+    private func learn(_ m: JSON) {
+        run { [self] in
+            try await Task.sleep(for: .seconds(1.5))
+            let ref = m["ref"] ?? ""
+            send(["t": "ai.ok", "ref": ref])
+            try await Task.sleep(for: .seconds(3))
+            if m["text"]?.string?.contains(where: \.isNumber) == true {
+                return send(["t": "ai.error", "ref": ref, "message": "Nothing in this is about how to talk on the phone, so nothing was learned."])
+            }
+            let lesson: JSON = ["id": .string(UUID().uuidString), "text": m["text"] ?? "", "used": true, "by": "owner"]
+            me["lessons"] = .array([lesson] + (me["lessons"]?.array ?? []))
+            if var review = job["review"]?.object {
+                review["bad"] = .array([m["text"] ?? ""] + (review["bad"]?.array ?? []))
+                job["review"] = .object(review)
+            }
+            publish()
         }
     }
 
@@ -315,6 +346,10 @@ extension AssistantDemo {
                   ["label": "常用人数", "value": "一般是 2 位", "ask_first": false],
                   ["label": "住址", "value": "东京都千代田区 0-0-0", "ask_first": true],
                   ["label": "生日", "value": "1 月 1 日", "ask_first": true]],
+        "lessons": [["id": "l1", "text": "事情谈妥就道谢挂断，不要再逐项确认一遍", "used": true, "by": "owner"],
+                    ["id": "l2", "text": "开场先说来意，再报名字", "used": true, "by": "calls"],
+                    ["id": "l3", "text": "对方会一项一项地问，等问到再答", "used": true, "by": "calls", "callee": "居酒屋 さくら亭"],
+                    ["id": "l4", "text": "对方查东西的时候不要出声", "used": false, "by": "calls"]],
         "voices": [["key": "shida", "about": "man, GPT-Live's own", "gender": "m"],
                    ["key": "harema", "about": "woman, GPT-Live's own", "gender": "f"],
                    ["key": "misaki", "about": "woman in her 30s, calm and warm", "gender": "f"],
@@ -372,6 +407,11 @@ extension AssistantDemo {
         "answers": ["20:00 的位子：有", "包间：只有吸烟席，不另外收费", "取消截止：前一天 18:00 之前"],
         "agreed": ["12 月 26 日（周六）20:00，4 位，以“田中”的名字预订", "座位保留 15 分钟"],
         "follow_ups": ["如需取消，12 月 25 日 18:00 之前打电话告诉店家"],
+    ]
+
+    private static let review: JSON = [
+        "good": ["一开口就说清了日期、时间和人数"], "bad": ["位子订好以后，又把日期和人数重复了一遍", "对方查包间时插了一次话"],
+        "seconds": 112, "share": 61, "after": 19,
     ]
 
     private static let changes: JSON = [

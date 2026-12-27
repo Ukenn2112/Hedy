@@ -8,7 +8,7 @@ from types import SimpleNamespace as NS
 
 import pytest
 
-from hedy_agent import call as call_module, rules as rules_module
+from hedy_agent import call as call_module, prompts, rules as rules_module
 from hedy_agent.audio import FRAME, RATE, SAMPLES, SILENCE, Loudness, SpeechDetector, level, linear
 from hedy_agent.brief import Brief
 from hedy_agent.call import Call
@@ -713,7 +713,17 @@ async def test_goodbye_while_the_owners_phone_rings(both):
     call.bye()
     await asyncio.sleep(0.05)
     assert owner.hung and handovers(events) == ["ringing", ""] and not call.rules.handing
-    assert "wants to end the call" in FakeLive.made[0].told[-1][1] and not any("could not come" in t for _, t in FakeLive.made[0].told)
+    assert FakeLive.made[0].told[-1][1] == prompts.BYE and not any("could not come" in t for _, t in FakeLive.made[0].told)
+
+
+async def test_who_takes_over_after_all_has_not_ended_the_call(both, monkeypatch):
+    call, line, owner, events, task = both
+    call.bye()
+    began = call.rules.leaving
+    call.bye()
+    assert began and call.rules.leaving == began  # pressing it again does not start anew
+    call.take_over()
+    assert call.rules.leaving is None and not call._leaving
 
 
 async def test_the_owner_is_not_heard_from_the_moment_they_give_back(both, monkeypatch):

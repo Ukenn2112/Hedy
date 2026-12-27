@@ -112,6 +112,38 @@ private func message(_ json: String) throws -> AssistantMessage {
         #expect(me.items.isEmpty && me.voices.isEmpty && me.phoneWorks)
     }
 
+    @Test func review() throws {
+        guard case .job(let job) = try message(#"""
+        {"t":"ai.job","job":"a","phase":"done","outcome":{"status":"done"},
+         "review":{"good":["短い"],"bad":["確認が多い","確認が多い"],"seconds":112.4,"share":61,"after":9}}
+        """#) else { return #expect(Bool(false)) }
+        #expect(job.review?.good == ["短い"] && job.review?.bad == ["確認が多い"])
+        #expect(job.review?.seconds == 112.4 && job.review?.share == 61 && job.review?.after == 9)
+        guard case .job(let none) = try message(#"{"t":"ai.job","job":"a","phase":"done","review":null}"#) else { return #expect(Bool(false)) }
+        #expect(none.review == nil)
+        guard case .job(let odd) = try message(#"{"t":"ai.job","job":"a","phase":"done","review":{"share":1e300}}"#) else { return #expect(Bool(false)) }
+        #expect(odd.review?.share == nil && odd.review?.after == nil && odd.review?.seconds == 0 && odd.review?.good == [])
+    }
+
+    @Test func lessons() throws {
+        guard case .profile(let me) = try message(#"""
+        {"t":"ai.me","name":"田中","lessons":[{"id":"1","text":"说完就挂","used":true,"by":"owner"},
+         {"id":"2","text":"先报来意","used":false,"by":"calls","callee":"居酒屋 さくら亭"},{"id":"3","used":true}]}
+        """#) else { return #expect(Bool(false)) }
+        #expect(me.lessons?.map(\.id) == ["1", "2"])
+        #expect(me.lessons?.map(\.isUsed) == [true, false] && me.lessons?.map(\.fromOwner) == [true, false])
+        #expect(me.lessons?.map(\.callee) == [nil, "居酒屋 さくら亭"])
+        guard case .profile(let new) = try message(#"{"t":"ai.me","lessons":[]}"#) else { return #expect(Bool(false)) }
+        #expect(new.lessons == []) // it learns, but knows nothing yet
+        guard case .profile(let old) = try message(#"{"t":"ai.me","name":"田中"}"#) else { return #expect(Bool(false)) }
+        #expect(old.lessons == nil)
+    }
+
+    @Test func whatTheOwnerSaysAboutTheTalk() throws {
+        #expect(AssistantRequest.feedback(job: "a", "简短一点") == JSON.decode(Data(#"{"t":"ai.feedback","job":"a","text":"简短一点"}"#.utf8)))
+        #expect(AssistantRequest.unlearn("7") == JSON.decode(Data(#"{"t":"ai.unlearn","id":"7"}"#.utf8)))
+    }
+
     @Test func unusableMessagesAreIgnored() {
         for json in [#"{"t":"ai.new-thing"}"#, #"{"t":"ai.job","phase":"ready"}"#, #"{"t":"ai.job","job":"a","phase":"resting"}"#,
                      #"{"t":"ai.partial","job":"a","side":"nobody","text":"x"}"#, #"{"t":"ai.changes"}"#] {
@@ -273,6 +305,24 @@ private func message(_ json: String) throws -> AssistantMessage {
         var talked = AssistantTranscripts()
         talked.apply(try message(#"{"t":"ai.lines","job":"a","items":[{"id":1,"side":"callee","text":"はい","at":1}]}"#))
         #expect(job.canBePlaced(after: talked["a"]) == (can && (job.phase == .ready || job.rehearsal)))
+    }
+
+    @Test(arguments: [
+        (#""phase":"done","outcome":{"status":"done"}"#, true), (#""phase":"done","again":true,"outcome":{"status":"partly"}"#, true),
+        (#""phase":"done","rehearsal":true,"outcome":{"status":"done"}"#, false), (#""phase":"summing""#, false), (#""phase":"calling""#, false),
+    ])
+    func whenTheTalkCanBeJudged(_ members: String, _ can: Bool) throws {
+        guard case .job(let job) = try message(#"{"t":"ai.job","job":"a",\#(members)}"#) else { return #expect(Bool(false)) }
+        var talk = AssistantTranscripts()
+        talk.apply(try message(#"{"t":"ai.lines","job":"a","items":[{"id":1,"side":"callee","text":"はい","at":1}]}"#))
+        #expect(!job.canBeJudged(after: talk["a"])) // the assistant has said nothing
+        talk.apply(try message(#"{"t":"ai.lines","job":"a","items":[{"id":2,"side":"assistant","text":"予約を","at":2}]}"#))
+        #expect(job.canBeJudged(after: talk["a"]) == can)
+    }
+
+    @Test func aReviewedTalkCanBeJudgedBeforeItsLinesAreThere() throws {
+        guard case .job(let job) = try message(#"{"t":"ai.job","job":"a","phase":"done","review":{"bad":["x"]}}"#) else { return #expect(Bool(false)) }
+        #expect(job.canBeJudged(after: AssistantTranscript()))
     }
 
     @Test func changesWaitUntilSettled() throws {

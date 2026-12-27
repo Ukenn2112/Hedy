@@ -65,13 +65,15 @@ NUDGES = {"hello": prompts.HELLO, "disclose": prompts.DISCLOSE, "quiet": prompts
 class Call:
     def __init__(self, cfg: Config, client: AsyncOpenAI, me: Profile, brief: Brief, dial: Callable[[], Awaitable[Any]],
                  emit: Callable[[dict], None], translate=None, recorder: Recorder | None = None, prepare: Callable[[], Awaitable[Any]] | None = None,
-                 earlier: str = "", ring_owner: Callable[[], Awaitable[Any]] | None = None, prompter=None, detour: Callable[[], str] = str):
+                 earlier: str = "", ring_owner: Callable[[], Awaitable[Any]] | None = None, prompter=None, detour: Callable[[], str] = str,
+                 learned: list[str] = []):
         """`prepare` gets the line ready to dial. A hang-up during it, or before the model is there, means that nothing is dialed.
         `earlier`: how earlier calls to this number went, for finding the way through its menu.
         `ring_owner` makes the owner's own phone ring and returns that line; without it they cannot be put through.
         `prompter` finds what the owner could say next while they are on the line.
-        `detour` gives the gateway's way to the model at that moment (see Live)."""
-        self._detour = detour
+        `detour` gives the gateway's way to the model at that moment (see Live).
+        `learned`: what earlier calls have taught about how to talk."""
+        self._detour, self._learned = detour, learned
         self._prompter, self._cue_due, self._cueing = prompter, False, None
         self._listener: Any = None  # the owner's line, if they are listening
         self._louder = Loudness()  # the callee, as the owner hears them
@@ -221,6 +223,8 @@ class Call:
 
     def _owner(self, kind: str, text: str, instruction: str | None, note: str, **more) -> None:
         self._leaving = kind == "bye"
+        if not self._leaving:
+            self.rules.leaving = None
         self._emit({"type": "owner", "kind": kind, "text": text} | more)
         self._notes.append(note)
         if instruction:
@@ -233,7 +237,10 @@ class Call:
             self._queued.append(instruction)
         else:
             self._tell_live(instruction)
-            self.rules.owner_told(time.monotonic())
+            if self._leaving:  # a goodbye that is said already is all that the owner wants
+                self.rules.leave(time.monotonic())
+            else:
+                self.rules.owner_told(time.monotonic())
 
     def _tell_live(self, instruction: str) -> None:
         self._turn.order(time.monotonic())
@@ -255,6 +262,8 @@ class Call:
             self._turn.order(time.monotonic())
         for text in first + self._queued:
             live.tell(text)
+        if self._leaving and self._queued:
+            self.rules.leave(time.monotonic())
         self._queued.clear()
         self._down = False
 
@@ -326,6 +335,8 @@ class Call:
         self.handover = state
         self._emit({"type": "handover", "state": state} | more)
         if state:
+            self._leaving = False  # they have thought better of it
+            self.rules.leaving = None
             self._prompt()
         else:
             self._handed = self.transcript.mark
@@ -611,7 +622,7 @@ class Call:
         voice, about_voice, gain = voices.session(me.voice)
         session = {
             "model": cfg.live_model,
-            "instructions": prompts.live(b, me, bool(self._ring_owner)) + about_voice,
+            "instructions": prompts.live(b, me, bool(self._ring_owner), self._learned) + about_voice,
             "audio": {"output": {"voice": voice}},
             "speech_eagerness": cfg.speech_eagerness,
             "delegation": {"type": "responses", "acknowledgement_delay_ms": 800, "responses": {

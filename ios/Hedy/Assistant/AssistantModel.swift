@@ -12,7 +12,7 @@ import UserNotifications
 final class AssistantModel {
     /// Something asked for that the assistant has not reacted to yet.
     enum Request: Hashable {
-        case prepare(String), answers(String), dial(String), reply(String, Int), hangUp(String), takeOver(String), giveBack(String), learn, sample(String)
+        case prepare(String), answers(String), dial(String), reply(String, Int), hangUp(String), takeOver(String), giveBack(String), feedback(String), learn, sample(String)
         case other(UUID)
 
         /// How long it may take. Working out what to remember takes a model;
@@ -20,6 +20,7 @@ final class AssistantModel {
         var patience: Duration {
             switch self {
             case .learn: .seconds(60)
+            case .feedback: .seconds(90) // it may look at the whole call first
             case .hangUp: .seconds(40)
             default: .seconds(15)
             }
@@ -48,6 +49,8 @@ final class AssistantModel {
     private(set) var failure: String?
     /// What the assistant has not reacted to, with the `ref` of the message.
     private(set) var waiting: [Request: String] = [:]
+    /// The calls about which the assistant has taken up what the owner thinks, with the `ref` of that.
+    private(set) var judged: [String: String] = [:]
     /// Samples of the voices by key.
     private(set) var samples: [String: Data] = [:]
     /// The call whose screen is open.
@@ -130,6 +133,7 @@ final class AssistantModel {
         failure = nil
         (wanted, paused, leaves, stepsIn) = (nil, nil, nil, nil)
         waiting = [:]
+        judged = [:]
         samples = [:]
         asked = [:]
         current = []
@@ -154,10 +158,14 @@ final class AssistantModel {
             if !waiting.isEmpty { failure = String(localized: "The assistant didn't get that. Try again when it's back online.") }
             waiting = [:]
         case .ok(let ref):
+            for case (.feedback(let job), ref) in waiting { judged[job] = ref }
             waiting = waiting.filter { $0.value != ref || $0.key.hasResult }
         case .error(let job, let ref, let message):
+            // It has looked at the call only after it had taken the opinion up, and learns nothing from it.
+            let unlearned = judged.first { $0.value == ref }?.key
+            if let unlearned { judged[unlearned] = nil }
             // About something that is settled, or that the owner was told has failed.
-            if let ref, !waiting.values.contains(ref) { break }
+            if let ref, unlearned == nil, !waiting.values.contains(ref) { break }
             if !message.isEmpty { failure = message }
             waiting = waiting.filter { $0.value != ref }
             // It was deleted here, but not there.
@@ -210,6 +218,12 @@ final class AssistantModel {
     }
 
     // MARK: To the assistant
+
+    /// What the owner thinks of how the assistant spoke in a finished call; it learns from it.
+    func judge(_ job: String, _ text: String) {
+        judged[job] = nil
+        ask(.feedback(job), AssistantRequest.feedback(job: job, text))
+    }
 
     /// Asks for a call; returns its id. The call appears in `state.jobs` once
     /// the assistant has taken it.
@@ -418,6 +432,8 @@ final class AssistantModel {
     func setLanguage(_ language: String) { ask(["t": "ai.set", "language": .string(language)]) }
     func setVoice(_ key: String) { ask(["t": "ai.set", "voice": .string(key)]) }
     func forget(_ label: String) { ask(["t": "ai.set", "forget": .string(label)]) }
+
+    func unlearn(_ lesson: AssistantProfile.Lesson) { ask(AssistantRequest.unlearn(lesson.id)) }
 
     func set(_ item: AssistantProfile.Item) {
         ask(["t": "ai.set", "item": ["label": .string(item.label), "value": .string(item.value), "ask_first": .bool(item.askFirst)]])

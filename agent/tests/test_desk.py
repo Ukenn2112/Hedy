@@ -8,7 +8,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from hedy_agent import desk as desk_module, profile, text, voices
+from hedy_agent import desk as desk_module, lessons, profile, text, voices
 from hedy_agent.config import Config
 from hedy_agent.desk import Desk
 from hedy_agent.gateway import Gateway, Joiner, Pairing, parts
@@ -23,8 +23,8 @@ OUTCOME = {"status": "done", "summary": "订好了", "answers": [], "agreed": ["
 class FakeCall:
     made = []
 
-    def __init__(self, cfg, client, me, brief, dial, emit, translate, recorder, prepare, earlier="", ring_owner=None, prompter=None, detour=str):
-        self.earlier, self.ring_owner = earlier, ring_owner
+    def __init__(self, cfg, client, me, brief, dial, emit, translate, recorder, prepare, earlier="", ring_owner=None, prompter=None, detour=str, learned=()):
+        self.earlier, self.ring_owner, self.learned = earlier, ring_owner, list(learned)
         self.brief, self.dial, self.emit, self.released, self.did = brief, dial, emit, [], []
         self.confirmed, self.more = True, {}
         self.transcript = SimpleNamespace(segments=[])
@@ -78,7 +78,7 @@ class FakePhone:
 
 @pytest.fixture
 def rig(tmp_path, monkeypatch):
-    for module in (desk_module, profile, voices):
+    for module in (desk_module, lessons, profile, voices):
         monkeypatch.setattr(module, "DATA", tmp_path)
     monkeypatch.setattr(desk_module, "Call", FakeCall)
     monkeypatch.setattr(desk_module, "SipPhone", FakePhone)
@@ -780,6 +780,54 @@ async def test_a_task_that_is_not_settled_can_be_taken_up_again(rig, status, aga
         assert len(FakeCall.made) == 2 and desk.jobs[J].phase == "calling"
         FakeCall.made[1].over.set_result("owner")
         await settle()
+
+
+async def called(desk, n, said, over="remote", **m):
+    desk.on_message(DIAL | m)
+    await settle()
+    for k, words in enumerate(said, 1):
+        FakeCall.made[n].says(k, words)
+    FakeCall.made[n].over.set_result(over)
+    await asyncio.sleep(0.05)
+
+
+PARTLY = OUTCOME | {"status": "partly", "follow_ups": ["周五前带上诊察券"]}
+DONE = {"t": "ai.answer", "job": J, "note": "已经办妥了，不过说话有点啰嗦"}
+
+
+async def test_a_task_that_the_owner_calls_settled_is_not_planned_again(rig):
+    desk, sent, _ = await ready(rig, again(False, reached=True), text.Outcome(**PARTLY), draft(**READY, objective="再问停车"), draft(**READY, settled=True))
+    await called(desk, 0, ["はい、総務課です", "承りました"])
+    before = last(sent, "ai.job")
+    assert before["again"]
+    desk.on_message({"t": "ai.answer", "job": J, "note": "再问一下停车"})
+    await settle()
+    assert last(sent, "ai.job")["phase"] == "ready"
+    desk.on_message(DONE)
+    await settle()
+    after, job = last(sent, "ai.job"), desk.jobs[J]
+    assert after["phase"] == "done" and "again" not in after and after["outcome"] == before["outcome"] | {"status": "done"}
+    assert after["brief"] == before["brief"] and after["result"] == before["result"] and not after["rehearsal"]
+    assert [x["text"] for x in last(sent, "ai.lines")["items"]] == ["はい、総務課です", "承りました"] and job.tries == []
+    assert not desk_module.Job.load(job.path).repeatable
+    desk.on_message(DIAL)
+    await settle()
+    assert len(FakeCall.made) == 1
+
+
+async def test_settled_after_a_rehearsal_or_a_restart_it_is_the_real_call_that_counts(rig):
+    desk, sent, _ = await ready(rig, again(False, reached=True), text.Outcome(**PARTLY | {"summary": "真的"}), text.Outcome(**OUTCOME | {"summary": "彩排"}))
+    await called(desk, 0, ["はい、総務課です"])
+    await called(desk, 1, ["練習です"], rehearse=True)
+    assert last(sent, "ai.job")["rehearsal"] and last(sent, "ai.job")["outcome"]["summary"] == "彩排"
+    desk.on_message(DONE)  # the program ends while it plans
+    desk.jobs[J].task.cancel()
+    desk, sent, _ = rig(draft(**READY, settled=True))
+    desk.on_message({"t": "ai.answer", "job": J})
+    await settle()
+    after = last(sent, "ai.job")
+    assert after["phase"] == "done" and not after["rehearsal"] and after["outcome"]["summary"] == "真的"
+    assert [x["text"] for x in desk.jobs[J].lines.values()] == ["はい、総務課です"]
 
 
 async def test_a_recording_never_overwrites_an_earlier_one(rig):

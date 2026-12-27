@@ -75,4 +75,10 @@ extension AssistantJob {
         guard brief != nil else { return false }
         return phase == .ready || (phase == .done && (rehearsal || again || (outcome == nil && transcript.lines.isEmpty)))
     }
+
+    /// The owner can say how the assistant did: it has talked with somebody, and not in a rehearsal.
+    public func canBeJudged(after transcript: AssistantTranscript) -> Bool {
+        guard phase == .done, !rehearsal else { return false }
+        return review != nil || Set(transcript.lines.map(\.side)).isSuperset(of: [.callee, .assistant])
+    }
 }

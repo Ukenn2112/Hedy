@@ -68,6 +68,18 @@ def test_goodbye_waits_for_the_latest_words_to_be_judged():
     assert run(r, 3, 20) == [(near(6.0), ("hangup", "finished"))]
 
 
+def test_the_owner_who_wants_the_end_gets_it():
+    r = talking()
+    r.leaving = 5.0
+    def chatter(now):  # it does not come to an end by itself
+        if now < 18:
+            r.heard_assistant(now)
+    assert run(r, 5, 40, each=chatter) == [(near(18.9), ("hangup", "finished"))]
+    r = talking()
+    r.leaving = 5.0
+    assert run(r, 5, 60, each=r.heard_assistant) == [(near(29), ("hangup", "finished"))]
+
+
 def test_thanks_after_goodbye_does_not_keep_the_call():
     r = talking(goodbye=0.95)
     r.callee_words(4, 3)

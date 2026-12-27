@@ -267,3 +267,12 @@ def test_a_call_without_a_name(language):
     for put_through in (True, False):
         p = prompts.live(b, Profile(), put_through)
         assert "「」" not in p and "“”" not in p and "  " not in p.replace("\n  ", "\n")
+
+
+def test_long_numbers_reach_the_voice_in_groups():
+    b = Brief(**BRIEF | {"language": "Japanese", "facts": ["予約番号：202601234567", "折り返し 08000001122", "店 0312345678", "090-1234-5678", "12月26日 16:00、3000円"]})
+    live, backend = prompts.live(b, ME), prompts.backend(b, ME)
+    assert all(n in live for n in ("2026-0123-4567", "080-0000-1122", "03-1234-5678", "090-1234-5678", "12月26日 16:00、3000円"))
+    assert prompts._spoken(["taro19900412@example.com", "08012345678@example.com", "20000000日元", "https://example.com/a/20260001"]) == [
+        "taro19900412@example.com", "08012345678@example.com", "20000000日元", "https://example.com/a/20260001"]
+    assert "202601234567" in backend and "202601234567" not in live  # whoever presses keys needs them whole

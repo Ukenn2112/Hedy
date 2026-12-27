@@ -131,6 +131,11 @@ is still in its context. From then on a wish makes the phone ring only if a seco
   extension `hedy`) and puts you through. Hand the call back in the app, or hang up to end it.
 - What a phone menu said and which keys worked is kept per number in `menus.json`, so that the next call presses
   them without hearing the recording out.
+- After each real call placed from the app it looks back on how it talked, and learns from that (`lessons.json`). What
+  you say about a call holds from the next one on. What it notices by itself has to show in two calls to a number before
+  it is used there, and with two callees before it is used everywhere. It learns only how to talk, never what it may
+  tell or agree to, and nothing from what a callee tells it to do. The app lists the lessons, and you can delete them.
+  A recording is only measured on your computer for this: how long each side spoke, and when both did at once.
 - Closing the terminal, or stopping the service, hangs up. A crash or power cut cannot: set `rtp_timeout=60` on this account's
   endpoint in Asterisk, so that the PBX ends a call whose audio has stopped.
 - Call logs, and recordings if you ask for them, stay in `~/.local/share/hedy-agent`, readable only

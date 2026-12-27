@@ -91,7 +91,7 @@ class Transcript:
         seg = self._open.pop(side)
         seg.text = _CJK_SPACE.sub("", seg.text.strip()).lstrip("、，,-").lstrip()
         self.segments.append(seg)
-        self._emit({"type": "text", "id": seg.id, "side": side, "text": seg.text})
+        self._emit({"type": "text", "id": seg.id, "side": side, "text": seg.text, "start": round(seg.start_ms / 1000, 1)})
         if self._translate:
             job = asyncio.create_task(self._run(seg, self.segments[-7:-1]))
             self._jobs.add(job)

@@ -20,7 +20,7 @@ from pathlib import Path
 
 from openai import AsyncOpenAI
 
-from . import profile, text, voices
+from . import lessons, profile, prompts, text, voices
 from .audio import SILENCE, Recorder, ticks
 from .brief import Brief, Way, check_number, in_turn, this_way
 from .call import ANSWER_TIMEOUT, Call
@@ -195,6 +195,11 @@ class Job:
         self.halt = asyncio.Event()
         self.goes_on, self.terms, self.live = False, [], 0.0  # did the owner say to go on, on what terms, and the model's seconds since
         self.chosen: set[int] = set()  # the questions about it that are settled
+        self.closed = False  # the owner has said that nothing is left to call about
+        self.sound = ""  # the name of the file with the recording
+        self.taught: list[str] = []  # the ids of the lessons that the assistant had in this call
+        self.review: dict | None = None  # how it did
+        self.remark: dict | None = None  # what the owner has said about a call, until it is learned: at, text, rehearsal
         self.broken_off = False  # by a stop of this program
         self.choice: asyncio.Future | None = None  # the owner's answer to that
         self.task: asyncio.Task | None = None
@@ -207,7 +212,8 @@ class Job:
             "number": self.dialed, "released": self.released, "brief": self.brief and self.brief.model_dump(),
             "plan": self.planner.state() if self.planner else self.plan_state, "since": self.since, "notes": self.notes,
             "lines": list(self.lines.values()), "result": self.result, "events": self.log,
-            "tries": self.tries, "starts": self.starts, "reached": self.reached,
+            "tries": self.tries, "starts": self.starts, "reached": self.reached, "closed": self.closed,
+            "sound": self.sound, "taught": self.taught, "review": self.review, "remark": self.remark,
         } | ({"outcome": self.outcome} if self.outcome else {}), ensure_ascii=False, indent=1))
 
     @classmethod
@@ -223,6 +229,9 @@ class Job:
         self.plan_state, self.since, self.log = d["plan"], d["since"], d["events"]
         self.lines = {line["id"]: line for line in d["lines"]}
         self.tries, self.starts, self.reached = d.get("tries", []), d.get("starts", []), d.get("reached")
+        self.closed = d.get("closed", False)
+        self.sound, self.taught, self.review = d.get("sound", ""), d.get("taught", []), d.get("review")
+        self.remark = d.get("remark")
         if self.phase == "calling":
             self.phase, self.result, self.broken_off = "summing", {"reason": "interrupted", "seconds": 0}, True
         if self.phase == "summing" and not self.lines:
@@ -236,18 +245,41 @@ class Job:
     @property
     def repeatable(self) -> bool:
         """Over, but nobody was talked to, or not everything is settled: the owner can change the plan and call again."""
-        return self.phase == "done" and self.brief is not None and (
+        return self.phase == "done" and self.brief is not None and not self.closed and (
             self.rehearsal or not self.lines or self.reached is False or bool(self.outcome) and self.outcome["status"] != "done")
 
     def set_aside(self) -> None:
         """Make room for the next call, but keep what this one was like."""
         if self.starts and not self.rehearsal:
-            self.tries.append({"at": self.starts[-1], "reason": self.result["reason"] if self.result else "", "why": self.why, "events": self.log}
-                              | ({"outcome": self.outcome} if self.outcome else {}) | ({"released": list(self.released)} if self.released else {}))
+            self.tries.append(self.record())
             for old in self.tries[:-KEPT]:
                 old["events"] = []
         self.since, self.who, self.question, self.lines, self.log, self.notes = None, "", None, {}, [], []
+        self.sound, self.taught, self.review = "", [], None
         self.reached = self.handover = None
+
+    def record(self) -> dict:
+        """All that is to be kept of the present call."""
+        return {"at": self.starts[-1], "reason": self.result["reason"] if self.result else "", "why": self.why, "events": self.log, "since": self.since,
+                "result": self.result, "reached": self.reached, "number": self.dialed, "notes": self.notes, "brief": self.brief and self.brief.model_dump(),
+                "sound": self.sound, "taught": self.taught, "review": self.review, "rehearsal": self.rehearsal} \
+            | ({"outcome": self.outcome} if self.outcome else {}) | ({"released": list(self.released)} if self.released else {})
+
+    def spoken(self) -> dict | None:
+        """The latest real call in which the assistant and somebody else talked."""
+        calls = [self.record()] if self.phase == "done" and self.starts and not self.rehearsal else []
+        return next((t for t in calls + self.tries[::-1] if t.get("reached") is not False and {"callee", "assistant"} <= {e.get("side") for e in t["events"] if e["type"] == "text"}), None)
+
+    def judge(self, at: float, review: dict, anew: bool) -> bool:
+        """Put the review where the call is by now. `anew`: also in place of another one."""
+        if self.starts and self.starts[-1] == at and not self.rehearsal and (anew or not self.review):
+            self.review = review
+            return True
+        for t in self.tries:
+            if t["at"] == at and (anew or not t.get("review")):
+                t["review"] = review
+                return True
+        return False
 
     def heard_by(self, line) -> None:
         """The owner listens on this line, through all calls of the series."""
@@ -285,6 +317,30 @@ class Job:
         self.goes_on, self.terms, self.live = False, [], 0.0
         self.phase, self.error, self.rehearsal, self.dialed, self.released = "ready", "", False, "", []
         self.line, self.result, self.outcome = "", None, None
+
+    def settle(self) -> None:
+        """The owner says that nothing is left to call about: back to how the last real call left it, for good."""
+        t = self.tries.pop()
+        self.phase, self.error, self.rehearsal, self.closed = "done", "", False, True
+        self.starts, self.since, self.why, self.log = [t["at"]], t.get("since"), t["why"], t["events"]
+        self.brief = Brief.model_validate(t["brief"]) if t.get("brief") else self.brief
+        self.dialed, self.released, self.notes = t.get("number") or self.brief.number, t.get("released", []), t.get("notes", [])
+        self.sound, self.taught, self.review = t.get("sound", ""), t.get("taught", []), t.get("review")
+        self.result, self.reached = t.get("result") or {"reason": t["reason"], "seconds": 0}, t.get("reached")
+        self.outcome = t["outcome"] | {"status": "done"} if t.get("outcome") else None
+        self.lines = {}
+        for e in self.log:
+            self.write_down(e)
+
+    def write_down(self, e: dict) -> dict | None:
+        """The line that this event begins or completes."""
+        if e["type"] == "text":
+            self.lines[e["id"]] = {"id": e["id"], "side": e["side"], "text": e["text"], "at": round(e["at"] - (self.since or e["at"]), 1)}
+        elif e["type"] == "translation" and e["id"] in self.lines:
+            self.lines[e["id"]]["translation"] = e["text"]
+        else:
+            return None
+        return self.lines[e["id"]]
 
     def remove(self) -> None:
         for path in (self.path, *self.path.parent.glob(self.path.stem + "*.wav")):
@@ -329,6 +385,8 @@ class Job:
             m["result"] = {"reason": self.result["reason"], "seconds": self.result["seconds"], "unconfirmed": not self.result.get("hangup_confirmed", True)}
         if self.outcome:
             m["outcome"] = {k: v for k, v in self.outcome.items() if k != "about_owner"}
+        if self.review and self.phase == "done":
+            m["review"] = {k: v for k, v in self.review.items() if k in ("good", "bad", "seconds", "share", "after")}
         return {k: v for k, v in m.items() if v is not None}
 
 
@@ -414,6 +472,9 @@ class Desk:
 
     def _show(self, job: Job, to: dict) -> None:
         self._send(job.whole(self._owner()) | to)
+        self._send_lines(job, to)
+
+    def _send_lines(self, job: Job, to: dict = {}) -> None:
         if job.lines:
             self._send({"t": "ai.lines", "job": job.id, "items": [job.lines[n] for n in sorted(job.lines)]} | to)
 
@@ -435,13 +496,14 @@ class Desk:
                     lasting.append(said[-1])
         if note := str(m.get("note") or "").strip()[:MAX_TEXT]:
             said.append(note)
+        rehearsed = job.record() if job.phase == "done" and job.rehearsal and job.starts else None
         if job.repeatable:
             job.reopen()
         if said:
             self._planner(job).add("\n".join(said))
         elif job.phase == "ready":
             return self._changed(job)
-        self._plan(job, lasting)
+        self._plan(job, lasting, rehearsed)
 
     def _on_number(self, m: dict) -> None:
         job = self._job(m, "ready")
@@ -546,6 +608,7 @@ class Desk:
     def _me(self) -> dict:
         me = self._owner()
         return {"t": "ai.me", **me.model_dump(), "phone": self._phone_works,
+                "lessons": [{"id": x.id, "text": x.text, "used": x.used, "by": x.by} | ({"callee": x.callee} if x.number else {}) for x in lessons.load() if not x.off],
                 "voices": [{"key": v.key, "about": v.about, "gender": v.gender} for v in voices.VOICES]}
 
     def _on_learn(self, m: dict) -> None:
@@ -646,24 +709,34 @@ class Desk:
         if job.planner is None:
             job.planner = text.Planner(self._cfg, self._client, me, job.request, profile.earlier_calls(me), job.plan_state)
         job.planner.me, job.planner.past = me, job.past()
+        job.planner.lessons = [x.text for x in lessons.active(lessons.load(), job.brief.number if job.brief else "")]
         return job.planner
 
-    def _plan(self, job: Job, lasting: list[str]) -> None:
+    def _plan(self, job: Job, lasting: list[str], rehearsed: dict | None = None) -> None:
         planner = self._planner(job)
+        planner.manner, planner.rehearsed = "", rehearsed is not None
         job.phase, job.error = "planning", ""
-        job.task = self._run(self._planning(job, planner, lasting))
+        job.task = self._run(self._planning(job, planner, lasting, rehearsed))
         self._changed(job)
 
-    async def _planning(self, job: Job, planner: text.Planner, lasting: list[str]) -> None:
+    async def _planning(self, job: Job, planner: text.Planner, lasting: list[str], rehearsed: dict | None) -> None:
         try:
             job.brief = await planner.start()
-            job.phase = "ready"
+            if planner.settled and job.tries:
+                job.settle()
+                planner.brief = job.brief
+            else:
+                job.phase = "ready"
         except Exception as e:
             log.warning("planning failed: %r", e)
             job.phase, job.error = "failed", f"The preparation failed: {e}"[:300]
         if self.jobs.get(job.id) is not job:
             return  # deleted meanwhile
         self._changed(job)
+        if job.closed:
+            self._send_lines(job)  # the app has dropped them
+        if planner.manner and (t := rehearsed or job.spoken()):
+            self._take_to_heart(job, t, planner.manner)
         if lasting:
             await self._learn("\n".join(lasting))
 
@@ -707,10 +780,15 @@ class Desk:
             dial = SimLine(self._cfg, self._client, told, voice="shida" if me.voice == "harema" else "harema").dial
             if self._cfg.owner_phone:  # only the owner's side is a real phone; without it, it is still a rehearsal
                 self._run(self._try(start))
-        recorder = Recorder(job.recording()) if self._cfg.record else None
+        recorder = None
+        if self._cfg.record:
+            recorder = Recorder(path := job.recording())
+            job.sound = path.name
+        learned = lessons.active(lessons.load(), number or job.brief.number)
+        job.taught = [x.id for x in learned]
         call = Call(self._cfg, self._client, me, told, dial, lambda e: self._on_event(job, e), text.translator(self._cfg, self._client, me, told),
                     recorder, prepare, earlier=self._earlier(number, told.ways), ring_owner=ring_owner if self._cfg.owner_phone else None,
-                    prompter=text.prompter(self._cfg, self._client, me, told), detour=self.detour)
+                    prompter=text.prompter(self._cfg, self._client, me, told), detour=self.detour, learned=[x.how for x in learned])
         if job.listening:
             call.listen(job.listener)
         return call
@@ -944,8 +1022,72 @@ class Desk:
         # That the line may still be open matters more than what was said.
         open_line = not job.result.get("hangup_confirmed", True)
         self._push(job, "result", "unconfirmed" if open_line else (job.outcome or {}).get("summary") or job.result["reason"])
+        if not job.rehearsal and (t := job.spoken()) and t["at"] == job.starts[-1]:
+            self._run(self._look_back(job, t))
         if not job.rehearsal and job.outcome and job.outcome["about_owner"]:
             await self._learn("\n".join(job.outcome["about_owner"]))
+
+    def _on_feedback(self, m: dict) -> None:
+        job, said = self._job(m, "done"), _text(m["text"])
+        if (t := job.record() if job.rehearsal and job.starts else job.spoken()) is None:
+            raise Refused("Nobody talked with the assistant in this call, so there is nothing to learn from it.")
+        self._take_to_heart(job, t, said, m)
+
+    def _take_to_heart(self, job: Job, t: dict, said: str, m: dict = {}) -> None:
+        """Learn from what the owner says about this call. Kept until that is done, also through a restart."""
+        job.remark = {"at": t["at"], "text": said, "rehearsal": t.get("rehearsal", False)}
+        self._save(job)
+        self._run(self._look_back(job, t, said, m))
+
+    def _on_unlearn(self, m: dict) -> None:
+        try:
+            self._learned([x.model_copy(update={"off": x.off or x.id == m["id"]}) for x in lessons.read()])
+        except OSError as e:
+            raise Refused("That could not be saved. Try again.") from e
+
+    def _learned(self, new: list[lessons.Lesson]) -> None:
+        lessons.save(new)
+        self._send(self._me())
+
+    async def _look_back(self, job: Job, t: dict, said: str = "", m: dict = {}) -> None:
+        """Learn from a call. `said`: what the owner thinks of it; they are told if nothing comes of that."""
+        remark, problem = job.remark, ""
+        try:
+            problem = await self._study(job, t, said, m)
+        except Exception as e:
+            log.warning("could not look back on the call: %r", e)
+            problem = "It could not learn from what you said about the call. Say it again."
+        if self.jobs.get(job.id) is not job or not said:
+            return
+        if job.remark is remark:  # nothing newer
+            job.remark = None
+            self._save(job)
+        if problem:
+            self._error(problem, {"job": job.id} | m)
+
+    async def _study(self, job: Job, t: dict, said: str, m: dict) -> str:
+        me, b, rehearsal = self._owner(), Brief.model_validate(t["brief"]) if t.get("brief") else job.brief, t.get("rehearsal", False)
+        b = profile.hide(me, b, [label for label in me.locked() if label not in t.get("released", [])])
+        found = await asyncio.to_thread(lessons.figures, t["events"], job.path.with_name(t["sound"]) if t.get("sound") else None)
+        r = await text.look_back(self._cfg, self._client, me, b, prompts.live(b, me, bool(self._cfg.owner_phone)), t["events"], t.get("notes") or [],
+                                 datetime.fromtimestamp(t["at"]), found, lessons.told(lessons.load(), t.get("taught") or []), said)
+        verdicts = await text.fit_to_learn(self._cfg, self._client, r.lessons, said)
+        if (gone := self.jobs.get(job.id) is not job) and not said:
+            return ""  # deleted: nothing of it is to stay
+        # Nothing is awaited from here to the end: two reviews at once must not lose what the other has found.
+        begin = next((e["at"] for e in t["events"] if e["type"] == "status" and e["status"] == "connected"), 0.0)
+        agreed = next((e["at"] - begin for e in t["events"] if e["type"] == "text" and e["id"] == r.agreed), None)
+        if agreed is not None:
+            found["after"] = max(0, round(found.get("over", 0) - agreed))
+        if not rehearsal and not gone and job.judge(t["at"], {"good": r.good[:2], "bad": r.bad[:3]} | found, anew=bool(said)):
+            self._changed(job, listed=False)
+        new = lessons.checked(r.lessons, verdicts, bool(said), [me.name, b.owner_name, b.callee, *(i.value for i in me.items)])
+        heard = any(f.from_owner for f in new)
+        if rehearsal or gone:
+            new = [f for f in new if f.from_owner and not (gone and f.only_here)]
+        kept = lessons.taken(lessons.read(), new, f"{job.id[:8]}-{t['at']:.0f}", t.get("number") or b.number, b.callee)
+        self._learned(kept if rehearsal or gone else lessons.harmful(kept, [i for i in r.hurt if i in (t.get("taught") or [])]))
+        return "" if heard or not said else "Nothing was learned from what you said about the call: it was not about how to talk. What it may tell belongs in the plan of a call."
 
     def resume(self) -> None:
         """Sum up the calls that a stop of this program left without a summary."""
@@ -957,6 +1099,11 @@ class Desk:
                 job.broken_off = False
                 self._changed(job)
                 self._push(job, "result", job.result["reason"])
+            if r := job.remark:  # it was stopped before it had learned from it
+                t = next((t for t in ([job.record()] if job.starts else []) + job.tries if t["at"] == r["at"]), {"at": r["at"], "events": [], "rehearsal": r["rehearsal"]})
+                self._run(self._look_back(job, t, r["text"]))
+            elif job.phase == "done" and (t := job.spoken()) and not t.get("review") and time.time() - t["at"] < 86400:
+                self._run(self._look_back(job, t))
 
     def _on_event(self, job: Job, e: dict) -> None:
         now, kind = time.time(), e["type"]
@@ -965,10 +1112,9 @@ class Desk:
             return
         job.log.append({"at": round(now, 2)} | e)
         if kind == "text":
-            job.lines[e["id"]] = {"id": e["id"], "side": e["side"], "text": e["text"], "at": round(now - (job.since or now), 1)}
-            self._send({"t": "ai.lines", "job": job.id, "items": [job.lines[e["id"]]]})
+            self._send({"t": "ai.lines", "job": job.id, "items": [job.write_down(job.log[-1])]})
         elif kind == "translation":
-            job.lines[e["id"]]["translation"] = e["text"]
+            job.write_down(e)
             self._save(job)  # so that a crash loses no more than a line
             self._send({"t": "ai.lines", "job": job.id, "items": [job.lines[e["id"]]]})
         elif kind == "status":

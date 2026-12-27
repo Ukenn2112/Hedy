@@ -392,12 +392,14 @@ Any of these messages may carry
 | `ai.keep` | `id`, `yes` (bool) | keep or discard the proposed changes |
 | `ai.set` | any of `name`, `callback`, `language`, `voice`, `item` (`label`, `value`, `ask_first`), `forget` (label) | change the profile directly; answered with `ai.me` |
 | `ai.sample` | `voice` | send the sample of this voice |
+| `ai.feedback` | `job`, `text` | what the owner thinks of how the assistant spoke in this finished call; it learns from it. Answered with `ai.me`, and with `ai.job` once the review has changed |
+| `ai.unlearn` | `id` | forget this lesson for good; answered with `ai.me` |
 
 ### 9.3 Assistant → app
 
 | `t` | members | meaning |
 |---|---|---|
-| `ai.me` | `name`, `callback`, `language`, `voice`, `items` (array of `label`, `value`, `ask_first`), `voices` (array of `key`, `about`, `gender`: `"f"`/`"m"`), `phone` (bool: the phone line works) | the profile |
+| `ai.me` | `name`, `callback`, `language`, `voice`, `items` (array of `label`, `value`, `ask_first`), `voices` (array of `key`, `about`, `gender`: `"f"`/`"m"`), `phone` (bool: the phone line works), `lessons` (array of `id`, `text`, `used` (bool), `by`: `"owner"`/`"calls"`, `callee` (missing if it holds for every call)) | the profile, and what the assistant has learned from its calls. A lesson that is not `used` yet has been seen in one call only. An assistant that sends no `lessons` does not learn: hide it all, and `ai.feedback` too |
 | `ai.jobs` | `items` (array of `job`, `at` (unix), `phase`, `callee`, `number`, `request`, `status`, `summary`, `rehearsal`, `reason` (why the call ended, or empty)), newest first | the newest 50 calls, and every other one in `"planning"`, `"calling"` or `"summing"`: such a job that is missing no longer exists |
 | `ai.job` | see below | one call, whole; sent on every change except new lines |
 | `ai.lines` | `job`, `items` (array of `id` (number, ascending), `side`: `"callee"`/`"assistant"`/`"owner"`, `text`, `translation` (may be missing until it is ready), `at`: seconds since the answer) | new lines, or lines with their translation added; replace by `id` |
@@ -405,7 +407,7 @@ Any of these messages may carry
 | `ai.changes` | `id`, `items` (array of `label`, `old`, `new`, `ask_first`), `forget` (array of labels), `refused` (array: kinds of things that are never stored) | proposed changes to the profile; the owner confirms with `ai.keep`. May also come by itself, after an answer worth remembering. Open ones are sent again after `ai.sync`. With neither `items` nor `forget` there is nothing to confirm |
 | `ai.sample` | `voice`, `data` (b64, AAC in MP4), or `error` | |
 | `ai.offline` | | from the gateway: no assistant is connected |
-| `ai.ok` | `ref` | the message with this `ref` has been taken up. What came of it (`ai.job`, `ai.me`, …) is sent before it, except for the results of `ai.new`, `ai.answer`, `ai.learn` and `ai.sample`, which take longer |
+| `ai.ok` | `ref` | the message with this `ref` has been taken up. What came of it (`ai.job`, `ai.me`, …) is sent before it, except for the results of `ai.new`, `ai.answer`, `ai.learn`, `ai.feedback` and `ai.sample`, which take longer |
 | `ai.error` | `job` (optional), `ref` (if it answers a message that had one), `message` | for the owner to read, in English |
 
 `ai.job`:
@@ -420,6 +422,7 @@ Any of these messages may carry
 | `line` | in `"calling"`: `"starting"`, `"dialing"`, `"ringing"`, `"connected"` (somebody, or a recording before the answer, can be heard), `"reconnecting"`, `"ended"`, `"waiting"` (no call is up; it will be placed again) |
 | `tries` | in `"calling"`: the number of this call; it goes up each time the assistant calls again |
 | `next`, `why` | while `line` is `"waiting"`: when it calls again (unix; missing until that is decided), and what stood in the way |
+| `review` | in `"done"`, some time after the outcome: how the assistant did in this call, for the owner to read: `good`, `bad` (arrays of short texts), `seconds` (length of the talk), `share` (0–100: how much of the talking was the assistant's), `after` (seconds that it went on after everything was agreed; may be missing) |
 | `again` | `true` in `"done"` if the call can be placed again, see below |
 | `who` | who is on the line: `"person"`, `"menu"`, `"voicemail"`, `"hold"`, `"announcement"` |
 | `since` | unix time from which somebody, or a recording, could be heard in the present call |

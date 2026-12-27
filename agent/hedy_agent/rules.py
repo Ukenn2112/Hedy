@@ -21,6 +21,7 @@ OPENING = 2.0  # who has heard so much of the assistant after picking up has hea
 DISCLOSE_AFTER, DISCLOSE_AGAIN, DISCLOSE_TRIES = 5.0, 12.0, 3
 GOODBYE_QUIET = 2.5
 OWNER_GRACE = 6.0  # what the owner just added may still have to be said, goodbye or not
+LEAVE_MAX, LEAVE_QUIET = 12.0, 1.0  # so long after the owner has asked for the end, the first pause is the end
 VOICEMAIL_QUIET, VOICEMAIL_MAX = 3.0, 75.0
 QUIET_NUDGE, QUIET_END = 15.0, 45.0
 LOOKUP_NUDGE, LOOKUP_END = 60.0, 240.0  # once they have asked us to wait, silence is normal
@@ -63,6 +64,7 @@ class Rules:
     _away: float = 0.0  # seconds that the owner had the line
     _answer_at: float | None = None  # the owner's answer is here since then, and not passed on yet
     _told_at: float = float("-inf")  # the owner's latest words went to the model
+    leaving: float | None = None  # when the assistant was told that the owner wants the call to end
 
     _callee_loud: float = 0.0
     _callee_began: float | None = None  # their speech since the last long silence, until the assistant is told of its end
@@ -285,6 +287,10 @@ class Rules:
     def question_closed(self) -> None:
         self.asked_at, self._answer_at, self._checking_done = None, None, True
 
+    def leave(self, now: float) -> None:
+        """The assistant was told to end the call. Asking again does not give it more time."""
+        self.leaving = now if self.leaving is None else self.leaving
+
     def owner_told(self, now: float) -> None:
         self._told_at = now
 
@@ -350,6 +356,8 @@ class Rules:
             return ("hangup", "no-answer") if now - self.connected >= WAIT_WORDLESS else None
         if self._goodbye_seq > self._open_seq and not (self.floor and self._callee_seq > self._goodbye_seq) and quiet >= GOODBYE_QUIET and not unjudged and now - self._told_at >= OWNER_GRACE:
             return "hangup", "voicemail" if self.who == "voicemail" else "silence" if "give_up" in self._sent else "finished"
+        if self.leaving is not None and now - self.leaving >= LEAVE_MAX and (quiet >= LEAVE_QUIET and not self.floor or now - self.leaving >= 2 * LEAVE_MAX):
+            return "hangup", "finished"
         if self.who == "voicemail" and (self._voicemail_talk >= 2 and quiet >= VOICEMAIL_QUIET or now - self._who_at >= VOICEMAIL_MAX):
             return "hangup", "voicemail"
         if self.answered is not None and left <= (60 if self.asked_at is None else 30) and self.max_seconds > 120 and self._once("wrap_up", now):
